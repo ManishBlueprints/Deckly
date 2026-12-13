@@ -287,3 +287,21 @@ BEGIN
     RAISE EXCEPTION 'Missing storage policy: Authenticated users can delete their own asset files';
   END IF;
 END $$;
+
+DO $$
+DECLARE
+  signature text;
+BEGIN
+  FOREACH signature IN ARRAY ARRAY[
+    'public.get_deck_list_analytics(uuid[])',
+    'public.get_user_daily_metrics(uuid,integer)',
+    'public.get_user_total_stats(uuid)',
+    'public.get_data_room_analytics_bundle(uuid)',
+    'public.get_data_room_analytics_bundle(uuid,text)',
+    'public.reorder_data_room_documents(uuid,uuid[])'
+  ] LOOP
+    IF to_regprocedure(signature) IS NULL THEN
+      RAISE EXCEPTION 'Missing required RPC %', signature;
+    END IF;
+  END LOOP;
+END $$;

@@ -5,18 +5,12 @@ import { toast } from "sonner";
 import {
   ArrowLeft,
   AlertCircle,
-  Bookmark,
-  BookmarkCheck,
   Check,
-  MessageSquareText,
-  Sparkles,
 } from "lucide-react";
-import ImageDeckViewer from "../components/viewer/ImageDeckViewer";
-import DeckViewer from "../components/viewer/DeckViewer";
+import { StandaloneDocumentViewer } from "../components/viewer/StandaloneDocumentViewer";
 import AccessGate from "../components/viewer/AccessGate";
 import { AuthModal } from "../components/auth/AuthModal";
 import { NotesSidebar } from "../components/viewer/NotesSidebar";
-import { DeckDownloadButton } from "../components/viewer/DeckDownloadButton";
 import { AiSummarySidebar } from "../components/viewer/AiSummarySidebar";
 import { TierUpsellModal } from "../components/dashboard/TierUpsellModal";
 import { deckService } from "../services/deckService";
@@ -163,6 +157,7 @@ function Viewer() {
   const { data: isSaved = false } = useIsDeckSaved(deck?.id, session?.user?.id);
   const saveToLibraryMutation = useSaveToLibraryMutation(session?.user?.id);
   const aiSummary = useAiSummaryPanel({
+    sourceSurface: "deck_viewer",
     onRequireAuth: () => {
       setAuthModalMessage("Sign in to keep chatting with the AI summary.");
       setShowAuthModal(true);
@@ -250,6 +245,7 @@ function Viewer() {
 
   const handleSave = async () => {
     if (!deck) return;
+    if (!isSaved) productAnalytics.capture("library_save_clicked", { source_surface: "deck_viewer", deck_id: deck.id, item_type: "deck" });
 
     if (!session) {
       localStorage.setItem("pending_save_deck_id", deck.id);
@@ -336,7 +332,7 @@ function Viewer() {
   }, [deck, handleSummarize, isUnlocked, searchParams, setSearchParams]);
 
   return (
-    <div className="fixed inset-0 bg-[#0d0d0d] flex flex-col items-stretch overflow-hidden">
+    <div className="fixed inset-0 bg-ui-canvas flex flex-col items-stretch overflow-hidden">
       <AnimatePresence mode="wait">
         {loading ? (
           <motion.div
@@ -344,13 +340,13 @@ function Viewer() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-[#0d0d0d]"
+            className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-ui-canvas"
           >
             <div className="relative">
-              <div className="w-12 h-12 rounded-full border-2 border-[#222]" />
-              <div className="absolute inset-0 w-12 h-12 rounded-full border-t-2 border-deckly-primary animate-spin" />
+              <div className="w-12 h-12 rounded-full border-2 border-ui-border" />
+              <div className="absolute inset-0 w-12 h-12 rounded-full border-t-2 border-ui-primary animate-spin" />
             </div>
-            <p className="text-slate-500 text-xs font-semibold tracking-wider">
+            <p className="text-ui-muted text-xs font-semibold tracking-wider">
               Loading Presentation...
             </p>
           </motion.div>
@@ -359,21 +355,21 @@ function Viewer() {
             key="error"
             initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="absolute inset-0 z-50 flex items-center justify-center p-6 bg-[#0d0d0d]"
+            className="absolute inset-0 z-50 flex items-center justify-center p-6 bg-ui-canvas"
           >
-            <div className="max-w-md w-full bg-[#111] border border-[#222] rounded-lg p-10 text-center shadow-xl">
-              <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center text-red-500 mx-auto mb-6">
+            <div className="max-w-md w-full bg-ui-surface border border-ui-border rounded-lg p-10 text-center shadow-xl">
+              <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center text-ui-destructive mx-auto mb-6">
                 <AlertCircle size={32} />
               </div>
-              <h2 className="text-xl font-bold text-white mb-3">
+              <h2 className="text-xl font-bold text-ui-text mb-3">
                 Access Restricted
               </h2>
-              <p className="text-slate-400 text-sm leading-relaxed mb-8">
+              <p className="text-ui-muted text-sm leading-relaxed mb-8">
                 The document you're looking for might have been moved or the
                 link has expired.
               </p>
               <Link to="/">
-                <button className="w-full px-6 py-3 bg-white text-black font-semibold rounded-md flex items-center justify-center gap-2 hover:bg-slate-200 transition-colors">
+                <button className="w-full px-6 py-3 bg-ui-primary text-ui-primary-text font-semibold rounded-md flex items-center justify-center gap-2 hover:brightness-95 transition-colors">
                   <ArrowLeft size={18} />
                   Return to Dashboard
                 </button>
@@ -406,8 +402,10 @@ function Viewer() {
                   analyticsService.trackDeckView(deck);
                 }
                 captureCreatorFirstExternalView({ deck, isOwner });
+                return true;
               } catch {
                 setError("Failed to unlock document payload.");
+                return false;
               }
             }}
           />
@@ -416,93 +414,25 @@ function Viewer() {
             key="viewer"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="flex-1 flex flex-col items-stretch relative"
+            className="relative flex min-h-0 flex-1 items-stretch"
           >
-            <div className="absolute top-4 right-4 md:top-6 md:right-6 z-[var(--ui-layer-viewer)] flex flex-col items-end gap-2">
-              {deck.allow_download ? <DeckDownloadButton onRequestDownload={requestDownload} /> : null}
-              {refreshWarning ? (
-                <div className="max-w-md rounded-md border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-                  {refreshWarning}
-                </div>
-              ) : null}
-            </div>
-            <div className="absolute top-4 left-4 md:top-6 md:left-6 z-[var(--ui-layer-viewer)] flex flex-wrap items-center gap-2 px-2 md:px-0">
-              <Link to="/" className="group">
-                <div className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 bg-[#111] border border-[#333] rounded-md text-slate-400 hover:text-white transition-all">
-                  <ArrowLeft size={16} />
-                  <span className="text-xs font-semibold">Leave</span>
-                </div>
-              </Link>
-
-              <button
-                onClick={handleSave}
-                disabled={saveToLibraryMutation.isPending}
-                className={`
-                  flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 border transition-all active:scale-95 rounded-md
-                  ${
-                    isSaved
-                      ? "bg-deckly-primary/10 border-deckly-primary/30 text-deckly-primary"
-                      : "bg-[#111] border-[#333] text-slate-400 hover:text-white"
-                  }
-                `}
-              >
-                {isSaved ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
-                <span className="text-xs font-semibold">
-                  {saveToLibraryMutation.isPending
-                    ? "Saving..."
-                    : isSaved
-                      ? "Saved"
-                      : "Save"}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setIsNotesOpen(true)}
-                className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 bg-[#111] border border-[#333] text-slate-400 hover:text-white transition-all rounded-md active:scale-95"
-              >
-                <MessageSquareText size={16} />
-                <span className="text-xs font-semibold">Notes</span>
-              </button>
-
-              <button
-                onClick={() => void handleSummarize()}
-                className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 bg-[#111] border border-deckly-primary/20 text-deckly-primary hover:text-white hover:border-deckly-primary/40 transition-all rounded-md active:scale-95"
-              >
-                <Sparkles size={16} />
-                <span className="text-xs font-semibold">Summarize</span>
-              </button>
-            </div>
-
-            <div className="flex-1 w-full relative min-h-0">
-              {deck.display_mode === "interactive" ||
-              (Array.isArray(deck.pages) && deck.pages.length > 0) ? (
-                (deck.status === "PENDING" || deck.status === "CONVERTING") ? (
-                  <div className="h-full flex flex-col items-center justify-center p-12 text-center bg-[#0d0d0d]">
-                    <div className="w-12 h-12 border-2 border-deckly-primary/20 border-t-deckly-primary rounded-full animate-spin mb-6" />
-                    <h2 className="text-xl font-bold text-white mb-2">
-                      {deck.status === "CONVERTING" ? "Converting Content" : "Preparing Deck"}
-                    </h2>
-                    <p className="text-slate-400 text-sm max-w-sm">
-                      {deck.status === "CONVERTING" 
-                      ? "The server is currently converting your document into an interactive experience. This usually takes less than a minute." 
-                      : "We're setting up the interactive experience for this pitch deck. Please wait a moment while we prepare the slides."}
-                    </p>
-                  </div>
-                ) : (
-                  <ImageDeckViewer
-                    deck={deck}
-                    viewerEmail={viewerEmail}
-                    isOwner={isOwner}
-                  />
-                )
-              ) : (
-                <DeckViewer
-                  deck={deck}
-                  isOwner={isOwner}
-                  viewerEmail={viewerEmail}
-                />
-              )}
-            </div>
+            <StandaloneDocumentViewer
+              deck={deck}
+              isOwner={isOwner}
+              viewerEmail={viewerEmail}
+              exitTo="/"
+              exitLabel="Leave"
+              isSaved={isSaved}
+              isSaving={saveToLibraryMutation.isPending}
+              onSave={handleSave}
+              onNotes={() => setIsNotesOpen(true)}
+              onSummary={() => void handleSummarize()}
+              summaryLoading={aiSummary.state.isSummaryLoading}
+              onDownload={requestDownload}
+              downloadAnalytics={{ source_surface: "deck_viewer", workspace_id: deck.user_id, deck_id: deck.id, link_id: deck.deck_link_id, file_type: deck.file_type }}
+              warning={refreshWarning}
+              navigationPaused={isNotesOpen || aiSummary.state.isOpen}
+            />
           </motion.div>
         )}
       </AnimatePresence>
@@ -518,7 +448,7 @@ function Viewer() {
       />
 
       <AiSummarySidebar
-        isOpen={aiSummary.state.isOpen}
+        isOpen={aiSummary.state.isOpen && !showAuthModal && !showUpgradeModal}
         onClose={aiSummary.close}
         onRequireAuth={() => {
           setAuthModalMessage("Sign in to unlock AI follow-up chat.");
@@ -526,7 +456,7 @@ function Viewer() {
         }}
         title="AI Summary"
         privacyLabel={isOwner ? "Owner view" : "Investor view"}
-        description="Quick overview plus follow-up chat for this deck."
+        documentTitle={aiSummary.state.activeScope?.scope_label ?? deck?.title}
         summary={aiSummary.state.summary}
         isSummaryLoading={aiSummary.state.isSummaryLoading}
         summaryEmptyMessage="Summary will appear here when available."
@@ -567,9 +497,9 @@ function Viewer() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 20 }}
-            className="fixed bottom-12 left-1/2 -translate-x-1/2 z-[var(--ui-layer-viewer)] flex items-center gap-3 px-5 py-3 bg-[#111] border border-[#333] text-white rounded-lg shadow-2xl"
+            className="fixed bottom-12 left-1/2 -translate-x-1/2 z-[var(--ui-layer-viewer)] flex items-center gap-3 px-5 py-3 bg-ui-surface border border-ui-border text-ui-text rounded-lg shadow-2xl"
           >
-            <div className="w-6 h-6 bg-deckly-primary/10 border border-deckly-primary/20 rounded-full flex items-center justify-center text-deckly-primary">
+            <div className="w-6 h-6 bg-ui-primary/10 border border-ui-primary/20 rounded-full flex items-center justify-center text-ui-primary">
               <Check size={14} strokeWidth={3} />
             </div>
             <span className="text-sm font-medium">Saved</span>

@@ -8,7 +8,7 @@ import type {
   AiRetrievalRequest,
   AiRetrievalResult,
   AiRetrievedSnippet,
-} from "./aiRetrievalQueryService.ts";
+} from "./aiRetrievalCore.ts";
 
 export { AI_CHAT_MODEL_IDENTIFIER, AI_CHAT_MODEL_VERSION } from "./aiConfig.ts";
 export const AI_CHAT_HISTORY_LIMIT = 12;

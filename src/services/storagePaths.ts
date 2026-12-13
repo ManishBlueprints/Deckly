@@ -57,13 +57,9 @@ export function extractStoragePath(
     return null;
   }
 
-  const supabasePattern = new RegExp(
-    `/storage/v1/object/(?:public|sign|authenticated)/${bucket}/([^?#]+)`,
-    "i",
-  );
-  const match = normalized.match(supabasePattern);
-  if (match?.[1]) {
-    return decodeURIComponent(match[1]);
+  const match = normalizedUrl.pathname.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/(.+)/i);
+  if (match && match[1].toLowerCase() === bucket) {
+    return decodeURIComponent(match[2]);
   }
 
   // R2's S3 endpoint uses the bucket as the first pathname segment. Stored

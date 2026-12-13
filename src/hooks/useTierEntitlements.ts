@@ -22,8 +22,12 @@ export function useMyEntitlements(enabled = true, tier?: Tier) {
 
 export function useTierFeatureAccess(tier: Tier | undefined, featureKey: FeatureKey, enabled = true) {
   const catalog = usePricingCatalog(enabled);
+  const access = getFeatureAccess(catalog.data, tier, featureKey);
   return {
     ...catalog,
-    access: getFeatureAccess(catalog.data, tier, featureKey),
+    access,
+    upgradeTier: access.state === "locked" && access.feature?.availability === "live"
+      ? access.feature.requiredTier
+      : undefined,
   };
 }

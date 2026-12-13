@@ -29,7 +29,7 @@ export function AuthModal({
       if (error) throw error;
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : String(err);
-      console.error(`${friendlyName} login failed:`, errorMessage);
+      console.error("Login failed.", { provider: friendlyName, error: errorMessage });
       toast.error(`${friendlyName} authentication failed. Please try again.`);
     }
   };

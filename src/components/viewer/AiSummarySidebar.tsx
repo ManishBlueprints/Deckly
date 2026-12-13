@@ -1,6 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight,
+  ChevronDown,
+  FileText,
   Loader2,
   Lock,
   Send,
@@ -9,6 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "../ui/button";
+import { cn } from "../../lib/utils";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export type AiSummarySidebarNoticeTone = "default" | "success" | "warning";
 
@@ -30,6 +34,9 @@ export interface AiSummarySidebarProps {
   title?: string;
   privacyLabel?: string;
   description?: string;
+  documentTitle?: string;
+  roomDocked?: boolean;
+  summaryAction?: ReactNode;
   summary: string | null;
   isSummaryLoading?: boolean;
   summaryEmptyMessage?: string;
@@ -51,9 +58,9 @@ export interface AiSummarySidebarProps {
 }
 
 const noticeToneClasses: Record<AiSummarySidebarNoticeTone, string> = {
-  default: "border-white/10 bg-white/[0.03] text-slate-400",
-  success: "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
-  warning: "border-amber-500/20 bg-amber-500/10 text-amber-300",
+  default: "border-ui-border bg-ui-subtle text-ui-muted",
+  success: "border-emerald-500/20 bg-emerald-500/10 text-ui-primary",
+  warning: "border-amber-500/20 bg-amber-500/10 text-ui-warning",
 };
 
 type AiFormattedBlock =
@@ -74,12 +81,10 @@ interface AiScorecardSchemaEntry {
 
 function SummarySkeleton() {
   return (
-    <div className="space-y-2.5" aria-hidden="true">
-      <div className="h-3 w-20 bg-white/5 animate-pulse" />
-      <div className="h-4 w-full bg-white/5 animate-pulse" />
-      <div className="h-4 w-[94%] bg-white/5 animate-pulse" />
-      <div className="h-4 w-[88%] bg-white/5 animate-pulse" />
-      <div className="h-4 w-[70%] bg-white/5 animate-pulse" />
+    <div className="space-y-3 motion-safe:animate-pulse" aria-hidden="true">
+      <div className="h-3 w-full rounded-full bg-ui-border/60" />
+      <div className="h-3 w-[92%] rounded-full bg-ui-border/60" />
+      <div className="h-3 w-[76%] rounded-full bg-ui-border/60" />
     </div>
   );
 }
@@ -125,7 +130,7 @@ const normalizeHeadingLabel = (value: string): string =>
 
 const matchScorecardLine = (line: string) =>
   line.match(
-    /^[-•]?\s*(?:\*\*)?(Market|Team|Execution\s*\/\s*stage|Traction|Go-to-market|Business model|Startup potential|Investor readiness\s*\/\s*evidence quality)(?:\*\*)?\s*:\s*(\d{1,3})\s*%?\s*(?:[–-]\s*(.+)|\((.+)\))?$/i,
+    /^[-•]?\s*(?:\*\*)?(Market|Team|Execution\s*\/\s*stage|Traction|Go-to-market|Business model|Startup potential|Investor readiness\s*\/\s*evidence quality)(?:\*\*)?\s*:\s*(\d{1,3})\s*%?\s*(?:[–—-]\s*(.+)|\((.+)\))?$/i,
   );
 
 const parseStructuredScorecard = (value: string): {
@@ -343,12 +348,12 @@ const parseAiFormattedBlocks = (value: string): AiFormattedBlock[] => {
       continue;
     }
 
-    const boldHeadingMatch = line.match(/^\*\*(.+?)\*\*$/);
-    if (boldHeadingMatch) {
+    const markedHeading = line.match(/^\*\*(.+?)\*\*$/) ?? line.match(/^#{1,6}\s+(.+)$/);
+    if (markedHeading) {
       flushParagraph();
       blocks.push({
         type: "heading",
-        content: boldHeadingMatch[1]?.trim() ?? line,
+        content: markedHeading[1].trim(),
       });
       continue;
     }
@@ -387,7 +392,7 @@ function renderInlineEmphasis(content: string) {
     const strongMatch = segment.match(/^\*\*(.*?)\*\*$/);
     if (strongMatch) {
       return (
-        <strong key={`${segment}-${index}`} className="font-semibold text-slate-100">
+        <strong key={`${segment}-${index}`} className="font-semibold text-ui-text">
           {strongMatch[1]}
         </strong>
       );
@@ -407,19 +412,19 @@ function FormattedAiContent({
   const blocks = parseAiFormattedBlocks(content);
 
   if (blocks.length === 0) {
-    return <p className="text-sm leading-relaxed text-slate-100">{content}</p>;
+    return <p className="text-sm leading-relaxed text-ui-text">{content}</p>;
   }
 
   return (
-    <div className={variant === "summary" ? "space-y-4" : "space-y-3"}>
+    <div className={cn("break-words text-sm leading-relaxed text-ui-text", variant === "summary" ? "space-y-3" : "space-y-2")}>
       {blocks.map((block, index) => {
         if (block.type === "heading") {
           return (
             <div
               key={`${block.type}-${index}-${block.content}`}
-              className="border-l-2 border-deckly-primary/40 pl-3"
+              className={variant === "summary" ? "pt-2 first:pt-0" : undefined}
             >
-              <h4 className="text-[13px] font-semibold tracking-tight text-white">
+              <h4 className="text-sm font-semibold tracking-tight">
                 {renderInlineEmphasis(block.content)}
               </h4>
             </div>
@@ -430,19 +435,16 @@ function FormattedAiContent({
           return (
             <div
               key={`${block.type}-${index}-${block.content}`}
-              className="flex items-start gap-2.5 text-[13px] leading-6 text-slate-200"
+              className="flex items-start gap-2.5"
             >
-              <span className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-deckly-primary/70" />
+              <span className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-ui-primary/70" />
               <p>{renderInlineEmphasis(block.content)}</p>
             </div>
           );
         }
 
         return (
-          <p
-            key={`${block.type}-${index}-${block.content}`}
-            className={`text-[13px] leading-6 ${variant === "summary" ? "text-slate-200" : "text-slate-300"}`}
-          >
+          <p key={`${block.type}-${index}-${block.content}`}>
             {renderInlineEmphasis(block.content)}
           </p>
         );
@@ -459,36 +461,40 @@ function SummaryScorecard({
   if (items.length === 0) return null;
 
   return (
-    <section className="space-y-3 border border-white/5 bg-black/20 p-3">
-      <div className="space-y-2.5">
-        {items.map((item) => (
-          <div key={item.label} className="group relative">
-            <div className="relative h-9 overflow-hidden rounded-md border border-emerald-500/15 bg-[#171b22] shadow-[inset_0_1px_0_rgba(255,255,255,0.02)]">
-              <div
-                className="absolute inset-y-0 left-0 rounded-md bg-gradient-to-r from-[#38c976] to-[#67e79a] transition-[width] duration-500"
-                style={{ width: `${item.score}%` }}
-              />
-              <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(255,255,255,0.08)_0,rgba(255,255,255,0)_24px)] opacity-30" />
-              <div className="absolute inset-0 flex items-center justify-between px-3">
-                <span className="text-[11px] font-semibold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.55)]">
-                  {item.label}
-                </span>
-                <span className="text-[11px] font-semibold text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.55)]">
-                  {item.score}%
-                </span>
-              </div>
-            </div>
-            {item.detail ? (
-              <div className="pointer-events-none absolute left-0 top-full z-20 mt-2 hidden w-[19rem] rounded-md border border-white/10 bg-[#11141b] p-3 text-[11px] leading-relaxed text-slate-300 shadow-[0_18px_40px_rgba(0,0,0,0.45)] group-hover:block">
-                <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-deckly-primary">
-                  {item.label}
-                </p>
-                <p>{item.detail}</p>
-              </div>
-            ) : null}
-          </div>
-        ))}
-      </div>
+    <section aria-label="Scorecard" className="space-y-2.5">
+      <h3 className="text-sm font-semibold text-ui-text">Scorecard</h3>
+      <ul className="grid grid-cols-2 items-start gap-2">
+        {items.map(({ label, score, detail }) => {
+          const metric = (
+            <>
+              <span className="flex min-h-8 items-start justify-between gap-1.5">
+                <span className="min-w-0 break-words text-xs font-medium text-ui-muted">{label}</span>
+                {detail && (
+                  <ChevronDown aria-hidden="true" size={14} className="mt-0.5 shrink-0 text-ui-muted transition-transform group-open:rotate-180" />
+                )}
+              </span>
+              <span className="block font-mono text-lg font-semibold leading-none tabular-nums text-ui-text">
+                {score}<span className="ml-0.5 text-xs font-medium text-ui-muted">%</span>
+              </span>
+              <span className="block h-1.5 overflow-hidden rounded-full bg-ui-border/70" aria-hidden="true">
+                <span className="block h-full rounded-full bg-ui-primary" style={{ width: `${score}%` }} />
+              </span>
+            </>
+          );
+          return (
+            <li key={label} className="min-w-0 rounded-xl border border-ui-border bg-ui-subtle/60">
+              {detail ? (
+                <details className="group">
+                  <summary className="cursor-pointer list-none space-y-2 rounded-xl p-2.5 transition-colors hover:bg-ui-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ui-focus [&::-webkit-details-marker]:hidden">
+                    {metric}
+                  </summary>
+                  <p className="mx-2.5 break-words border-t border-ui-border py-2 text-xs leading-relaxed text-ui-muted">{detail}</p>
+                </details>
+              ) : <div className="space-y-2 p-2.5">{metric}</div>}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -501,40 +507,30 @@ function SummaryStandouts({
   if (items.length === 0) return null;
 
   return (
-    <section className="space-y-2 border border-white/5 bg-black/20 p-3">
-      <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-        Standouts from deck
-      </p>
-      <div className="space-y-2">
+    <section className="space-y-2 rounded-xl border border-ui-primary/20 bg-ui-primary/5 px-3.5 py-3">
+      <h3 className="text-sm font-semibold text-ui-text">Key takeaways</h3>
+      <ul className="space-y-2">
         {items.map((item, index) => (
-          <div
+          <li
             key={`${item}-${index}`}
-            className="flex items-start gap-2.5 text-[13px] leading-6 text-slate-200"
+            className="flex items-start gap-2.5 break-words text-sm leading-relaxed text-ui-text"
           >
-            <span className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-deckly-primary/70" />
+            <span className="mt-[8px] h-1.5 w-1.5 shrink-0 rounded-full bg-ui-primary/70" />
             <p>{renderInlineEmphasis(item)}</p>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }
 
 function SummaryLoadingState() {
   return (
-    <div className="space-y-4">
-      <div className="rounded-sm border border-deckly-primary/10 bg-deckly-primary/[0.04] px-3 py-2">
-        <p className="text-[11px] font-medium text-slate-200">
-          Deckly AI is reviewing the deck from a startup investor perspective.
-        </p>
-        <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
-          Pulling out the company story, market signals, traction, risks, and the main points investors would care about.
-        </p>
-      </div>
-      <SummarySkeleton />
-      <p className="text-[10px] leading-relaxed text-slate-500">
-        This usually takes a few seconds. The summary will appear here automatically when it is ready.
+    <div role="status" className="space-y-4 rounded-xl border border-ui-border bg-ui-subtle/40 p-4">
+      <p className="flex items-center gap-2 text-sm font-medium text-ui-text">
+        <Loader2 size={16} aria-hidden="true" className="motion-safe:animate-spin text-ui-primary" /> Generating summary…
       </p>
+      <SummarySkeleton />
     </div>
   );
 }
@@ -545,7 +541,10 @@ export function AiSummarySidebar({
   onRequireAuth,
   title = "AI Summary",
   privacyLabel = "Investor view",
-  description = "Quick overview plus follow-up chat for this document.",
+  description,
+  documentTitle,
+  roomDocked = false,
+  summaryAction,
   summary,
   isSummaryLoading = false,
   summaryEmptyMessage = "Summary will appear here when available.",
@@ -565,235 +564,199 @@ export function AiSummarySidebar({
   chatLockDescription = "Guests can read the summary, but follow-up chat unlocks after sign-in so the conversation can persist to your account.",
   chatCtaLabel = "Continue with account",
 }: AiSummarySidebarProps) {
-  const showSummaryEmpty = !isSummaryLoading && !summary?.trim();
-  const isChatDisabled = isChatLocked || isSummaryLoading || showSummaryEmpty;
-  const canSubmit = Boolean(chatInputValue.trim()) && !isChatLoading && !isChatDisabled;
-  const parsedSummary = summary ? parseAiSummaryExtras(summary) : null;
-  const handleChatKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey) {
-      return;
-    }
+  // Existing cached summaries may still include the pitch-deck classification.
+  const visibleSummary = summary?.replace(
+    /^[ \t]*(?:\*\*)?(?:this(?: document| deck| presentation)?|the document) is (?:not )?a (?:startup )?pitch deck[.!](?:\*\*)?(?=[ \t]|$)[ \t]*/gim,
+    "",
+  ).trim();
+  const hasSummary = !!visibleSummary && !isSummaryLoading;
+  const canChat = hasSummary && !isChatLocked && !!onChatSubmit;
+  const canSubmit = canChat && !!chatInputValue.trim() && !isChatLoading;
+  const parsedSummary = hasSummary && visibleSummary ? parseAiSummaryExtras(visibleSummary) : null;
+  const hasSummaryBody = !!parsedSummary?.remainingContent.trim();
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const followConversation = useRef(false);
 
-    event.preventDefault();
-    if (canSubmit) {
-      onChatSubmit?.();
-    }
+  useEffect(() => {
+    const area = scrollArea.current;
+    if (isOpen && area && followConversation.current) area.scrollTop = area.scrollHeight;
+  }, [isOpen, chatMessages.length, isChatLoading]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [isOpen, onClose]);
+
+  const submitChat = () => {
+    if (!canSubmit) return;
+    followConversation.current = true;
+    onChatSubmit();
   };
 
   return (
     <AnimatePresence>
       {isOpen && (
         <>
-          <motion.div
+          {!roomDocked && <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/35 backdrop-blur-[2px] z-[var(--ui-layer-viewer)]"
-          />
+            className="fixed inset-0 z-[var(--ui-layer-viewer)] bg-ui-scrim/45 backdrop-blur-[2px]"
+          />}
 
           <motion.div
-            initial={{ opacity: 0, y: -10, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
-            className="fixed top-0 right-0 z-[var(--ui-layer-viewer)] flex h-screen w-[min(24rem,100vw)] flex-col overflow-hidden border border-white/10 bg-[#101114] shadow-[0_24px_80px_rgba(0,0,0,0.55)]"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
+            role="region"
+            aria-label={roomDocked && (documentTitle || description) ? title + " for " + (documentTitle ?? description) : title}
+            className={cn(
+              "fixed flex flex-col overflow-hidden border border-ui-border bg-ui-surface text-ui-text shadow-[var(--ui-shadow-overlay)]",
+              roomDocked
+                ? "bottom-[calc(4.25rem+env(safe-area-inset-bottom))] right-2 top-[calc(3.75rem+env(safe-area-inset-top))] z-30 w-[min(25rem,calc(100vw-1rem))] rounded-2xl sm:right-4"
+                : "right-0 top-0 z-[var(--ui-layer-viewer)] h-dvh w-[min(26rem,100vw)] sm:rounded-l-2xl",
+            )}
           >
-            <div className="border-b border-white/5 bg-[#0f1116] px-4 py-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center border border-deckly-primary/20 bg-deckly-primary/10 text-deckly-primary">
-                    <Sparkles size={16} />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="truncate text-[12px] font-semibold uppercase tracking-[0.22em] text-slate-100">
-                      {title}
-                    </h3>
-                    <div className="mt-0.5 flex items-center gap-1.5">
-                      <ShieldAlert size={11} className="text-emerald-500" />
-                      <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-emerald-500">
-                        {privacyLabel}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[9px] leading-relaxed text-slate-500">
-                      {description}
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close chat"
-                  className="flex h-8 w-8 items-center justify-center border border-white/10 bg-white/[0.03] text-slate-400 transition-colors hover:text-white"
-                >
-                  <X size={16} />
-                </button>
+            <div className="flex shrink-0 items-start gap-3 border-b border-ui-border bg-ui-elevated/60 px-4 py-3.5 sm:px-5">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-ui-primary/10 text-ui-primary">
+                <Sparkles size={17} aria-hidden="true" />
               </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <h2 className="text-sm font-semibold">{title}</h2>
+                  <span className="flex items-center gap-1 text-xs text-ui-muted">
+                    <ShieldAlert size={12} aria-hidden="true" />{privacyLabel}
+                  </span>
+                </div>
+                {documentTitle && <p className="mt-1 line-clamp-2 break-words text-sm font-semibold" title={documentTitle}>{documentTitle}</p>}
+                {description && <p className="mt-1 break-words text-xs leading-relaxed text-ui-muted">{description}</p>}
+              </div>
+              <Button type="button" variant="ghost" size="icon" onClick={onClose}
+                aria-label={roomDocked ? "Close AI summary" : "Close chat"} className="-mr-1 size-9 shrink-0">
+                <X aria-hidden="true" />
+              </Button>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="min-h-0 flex-1 overflow-y-auto p-3 custom-scrollbar">
-                <div className="space-y-3">
-                  <section className="border border-deckly-primary/15 bg-[#0d1016] p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-                        Summary
-                      </p>
-                      {isSummaryLoading ? (
-                        <div className="flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.14em] text-deckly-primary">
-                          <Loader2 size={11} className="animate-spin" />
-                          Building investor summary
-                        </div>
-                      ) : null}
-                    </div>
-
-                    <div className="mt-2">
-                      {isSummaryLoading ? (
-                        <SummaryLoadingState />
-                      ) : showSummaryEmpty ? (
-                        <p className="text-sm leading-relaxed text-slate-500">
-                          {summaryEmptyMessage}
-                        </p>
-                      ) : (
-                        <div className="space-y-3">
-                          <SummaryScorecard items={parsedSummary?.scorecard ?? []} />
-                          <SummaryStandouts items={parsedSummary?.standouts ?? []} />
-                          <FormattedAiContent
-                            content={parsedSummary?.remainingContent ?? summary ?? ""}
-                            variant="summary"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </section>
-
-                  {(summaryMeta.length > 0 || summaryNotice) && (
-                    <section className="space-y-2">
-                      {summaryMeta.length > 0 ? (
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          {summaryMeta.map((item) => (
-                            <div
-                              key={`${item.label}-${item.value}`}
-                              className="border border-white/5 bg-black/20 px-3 py-2"
-                            >
-                              <p className="text-[8px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-                                {item.label}
-                              </p>
-                              <p className="mt-1 text-[11px] font-medium text-slate-200">
-                                {item.value}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      ) : null}
-
-                      {summaryNotice ? (
-                        <div
-                          className={`border px-3 py-2 text-[10px] leading-relaxed ${noticeToneClasses[summaryNoticeTone]}`}
-                        >
-                          {summaryNotice}
-                        </div>
-                      ) : null}
+            <div
+              ref={scrollArea}
+              className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 custom-scrollbar sm:px-5"
+              onScroll={event => {
+                const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+                followConversation.current = scrollHeight - scrollTop - clientHeight < 56;
+              }}
+            >
+              {isSummaryLoading ? <SummaryLoadingState /> : hasSummary ? (
+                <div className="space-y-4">
+                  <SummaryScorecard items={parsedSummary?.scorecard ?? []} />
+                  <SummaryStandouts items={parsedSummary?.standouts ?? []} />
+                  {hasSummaryBody && (
+                    <section className="space-y-2.5">
+                      <h3 className="text-sm font-semibold">Summary</h3>
+                      <FormattedAiContent content={parsedSummary?.remainingContent ?? ""} />
                     </section>
                   )}
-                  <section className="border-t border-white/5 bg-[#0f1116]">
-                    <div className="border-b border-white/5 px-3 py-2.5">
-                      <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-                        Follow-up chat
-                      </p>
-                    </div>
-
-                    {isChatLocked ? (
-                      <div className="space-y-4 p-3">
-                        <div className="flex h-10 w-10 items-center justify-center border border-white/10 bg-white/[0.03] text-slate-400">
-                          <Lock size={16} />
-                        </div>
-                        <div className="space-y-2">
-                          <h4 className="text-sm font-semibold text-white">
-                            {chatLockTitle}
-                          </h4>
-                          <p className="text-xs leading-relaxed text-slate-400">
-                            {chatLockDescription}
-                          </p>
-                        </div>
-                        <Button
-                          onClick={onRequireAuth}
-                          className="bg-deckly-primary px-4 font-semibold text-slate-950 hover:bg-deckly-primary/90"
-                        >
-                          {chatCtaLabel}
-                          <ArrowRight size={14} />
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="space-y-3 px-3 py-3">
-                        {chatMessages.length === 0 ? (
-                          <p className="text-xs leading-relaxed text-slate-500">
-                            {chatEmptyMessage}
-                          </p>
-                        ) : (
-                          chatMessages.map((message) => {
-                            const isUser = message.role === "user";
-
-                            return (
-                              <div
-                                key={message.id}
-                                className={`border px-3 py-2 text-sm leading-relaxed ${isUser ? "ml-8 border-deckly-primary/20 bg-deckly-primary/8 text-slate-100" : "mr-8 border-white/10 bg-white/[0.03] text-slate-300"}`}
-                              >
-                                <p className="mb-1 text-[8px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-                                  {isUser ? "You" : "Deckly AI"}
-                                </p>
-                                {isUser ? (
-                                  <p className="whitespace-pre-wrap">{message.content}</p>
-                                ) : (
-                                  <FormattedAiContent content={message.content} variant="chat" />
-                                )}
-                              </div>
-                            );
-                          })
-                        )}
-
-                        {isChatLoading ? (
-                          <div className="mr-8 flex items-center gap-2 border border-white/10 bg-white/[0.03] px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                            <Loader2 size={11} className="animate-spin" />
-                            Thinking...
-                          </div>
-                        ) : null}
-
-                        <div className="border-t border-white/5 pt-3">
-                          <div className="border border-white/10 bg-[#0d1016] p-2">
-                            <textarea
-                              value={chatInputValue}
-                              onChange={(event) => onChatInputChange?.(event.target.value)}
-                              onKeyDown={handleChatKeyDown}
-                              onFocus={() => onChatFocus?.()}
-                              aria-label="Chat message"
-                              placeholder={chatPlaceholder}
-                              disabled={isChatDisabled}
-                              className="min-h-[4.5rem] w-full resize-none border-none bg-transparent text-sm leading-relaxed text-slate-100 outline-none placeholder:text-slate-500 disabled:cursor-not-allowed disabled:text-slate-600"
-                            />
-                            <div className="mt-2 flex items-center justify-between gap-3">
-                              <p className="text-[9px] text-slate-500">
-                                Chat stays scoped to this summary session
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => onChatSubmit?.()}
-                                aria-label="Send message"
-                                disabled={!canSubmit}
-                                className="flex h-8 w-8 items-center justify-center border border-deckly-primary/20 bg-deckly-primary/10 text-deckly-primary transition-colors disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/[0.03] disabled:text-slate-600"
-                              >
-                                <Send size={14} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </section>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl border border-ui-border bg-ui-subtle/50 p-4">
+                  <div className="flex items-start gap-2.5">
+                    <FileText size={17} aria-hidden="true" className="mt-0.5 shrink-0 text-ui-muted" />
+                    <p role="status" className="text-sm leading-relaxed text-ui-muted">{summaryEmptyMessage}</p>
+                  </div>
+                  {summaryAction && <div className="mt-3">{summaryAction}</div>}
+                </div>
+              )}
+
+              {!isSummaryLoading && (summaryMeta.length > 0 || summaryNotice) && (
+                <div className="space-y-2">
+                  {summaryNotice && (
+                    <p className={cn("rounded-lg border px-3 py-2 text-xs leading-relaxed", noticeToneClasses[summaryNoticeTone])}>
+                      {summaryNotice}
+                    </p>
+                  )}
+                  {summaryMeta.length > 0 && (
+                    <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                      {summaryMeta.map(({ label, value }) => (
+                        <div key={label} className="flex flex-wrap items-baseline gap-x-1.5">
+                          <dt className="text-ui-muted">{label}</dt>
+                          <dd className="font-medium text-ui-text">{value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </div>
+              )}
+
+              {hasSummary && isChatLocked && (
+                <section className="rounded-xl border border-ui-border bg-ui-subtle/50 p-3.5">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold">
+                    <Lock size={15} aria-hidden="true" className="text-ui-muted" /> {chatLockTitle}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-ui-muted">{chatLockDescription}</p>
+                  <Button type="button" onClick={onRequireAuth} size="sm" className="mt-3">
+                    {chatCtaLabel} <ArrowRight aria-hidden="true" />
+                  </Button>
+                </section>
+              )}
+
+              {canChat && (chatMessages.length > 0 || isChatLoading) && (
+                <section aria-label="Follow-up conversation" className="space-y-3 border-t border-ui-border pt-4">
+                  <h3 className="text-sm font-semibold">Follow-up conversation</h3>
+                  {chatMessages.map(({ id, role, content }) => (
+                    <div key={id} className={cn(
+                      "min-w-0 break-words rounded-xl border p-3",
+                      role === "user" ? "ml-5 border-ui-primary/20 bg-ui-primary/5" : "mr-5 border-ui-border bg-ui-subtle/60",
+                    )}>
+                      <p className="mb-1 text-xs font-semibold text-ui-muted">{role === "user" ? "You" : "Deckly AI"}</p>
+                      {role === "user" ? <p className="whitespace-pre-wrap text-sm leading-relaxed">{content}</p>
+                        : <FormattedAiContent content={content} variant="chat" />}
+                    </div>
+                  ))}
+                  {isChatLoading && (
+                    <p role="status" className="flex items-center gap-2 text-xs text-ui-muted">
+                      <Loader2 size={14} aria-hidden="true" className="motion-safe:animate-spin" /> Preparing a reply…
+                    </p>
+                  )}
+                </section>
+              )}
             </div>
+
+            {canChat && (
+              <form
+                aria-label="Follow-up chat"
+                onSubmit={event => { event.preventDefault(); submitChat(); }}
+                className="shrink-0 border-t border-ui-border bg-ui-elevated/60 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-5"
+              >
+                <div className="flex items-end gap-2 rounded-xl border border-ui-border bg-ui-surface p-1.5 focus-within:border-ui-focus focus-within:ring-1 focus-within:ring-ui-focus">
+                  <textarea
+                    value={chatInputValue}
+                    onChange={event => onChatInputChange?.(event.target.value)}
+                    onKeyDown={event => {
+                      if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        submitChat();
+                      }
+                    }}
+                    onFocus={onChatFocus}
+                    aria-label="Chat message"
+                    placeholder={chatPlaceholder}
+                    title={chatMessages.length === 0 ? chatEmptyMessage : undefined}
+                    rows={1}
+                    className="max-h-24 min-h-9 min-w-0 flex-1 resize-y bg-transparent px-2 py-2 text-base leading-relaxed outline-none placeholder:text-ui-muted sm:text-sm"
+                  />
+                  <Button type="submit" size="icon" className="size-9 shrink-0" aria-label="Send message" disabled={!canSubmit}>
+                    <Send aria-hidden="true" />
+                  </Button>
+                </div>
+              </form>
+            )}
           </motion.div>
         </>
       )}

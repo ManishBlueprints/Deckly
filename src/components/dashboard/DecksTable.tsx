@@ -20,7 +20,7 @@ import {
   Loader2,
   Pencil,
   Plus,
-  Power,
+  Check,
   Tag,
   Trash2,
 } from "lucide-react";
@@ -43,6 +43,8 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { TagAssignmentMenuContent } from "../shared/TagAssignmentMenuContent";
+import { rowAction } from "../ui/button-variants";
+import { Switch } from "../ui/switch";
 import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
 import { normalizeSlug } from "../../utils/slug";
@@ -71,18 +73,6 @@ interface DecksTableProps {
   onUpdateTags?: (deckId: string, tagIds: string[]) => Promise<void> | void;
   emptyMessage?: string;
 }
-
-const CONTENT_ACTION_CLASS =
-  "inline-flex size-9 shrink-0 items-center justify-center rounded-[4px] border border-ui-border bg-ui-surface text-ui-muted transition-colors hover:border-ui-primary/30 hover:bg-ui-subtle hover:text-ui-text active:scale-95";
-
-const CONTENT_TAG_ACTION_CLASS =
-  "border-ui-chart-3/25 bg-ui-chart-3/10 text-ui-chart-3 hover:border-ui-chart-3/40 hover:bg-ui-chart-3/15 hover:text-ui-chart-3";
-const CONTENT_ANALYTICS_ACTION_CLASS =
-  "border-ui-info/25 bg-ui-info/10 text-ui-info hover:border-ui-info/40 hover:bg-ui-info/15 hover:text-ui-info";
-const CONTENT_EDIT_ACTION_CLASS =
-  "border-ui-warning/25 bg-ui-warning/10 text-ui-warning hover:border-ui-warning/40 hover:bg-ui-warning/15 hover:text-ui-warning";
-const CONTENT_DELETE_ACTION_CLASS =
-  "border-ui-destructive/25 bg-ui-destructive/10 text-ui-destructive hover:border-ui-destructive/40 hover:bg-ui-destructive/15 hover:text-ui-destructive";
 
 function getLinkLabel(link: DeckLink, primaryLinkId?: string): string {
   if (link.is_primary || primaryLinkId === link.id) {
@@ -239,13 +229,13 @@ function DeckLinksPanel({
   return (
     <>
       <div
-        className="overflow-hidden rounded-lg border border-ui-border bg-ui-surface text-ui-text shadow-[var(--ui-shadow-control)]"
+        className="min-w-0 text-ui-text"
         data-testid={`deck-link-panel-${deck.id}`}
       >
-        <div className="border-b border-ui-border bg-ui-subtle px-4 py-2.5 sm:px-5">
+        <div className="border-b border-ui-border pb-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs font-semibold text-ui-text">
-              Link Control
+            <p className="flex items-center gap-2 text-sm font-semibold text-ui-text">
+              <Link2 size={18} className="text-ui-muted" /> Sharing links
             </p>
 
             <Button
@@ -257,7 +247,8 @@ function DeckLinksPanel({
                 setCreateDialogOpen(true);
               }}
               disabled={createMutation.isPending || !userCanManageLinks}
-              className="h-8 shrink-0 rounded-md bg-ui-primary px-3 text-ui-primary-text hover:bg-ui-primary/90"
+              size="sm"
+              className="shrink-0"
               data-testid={`create-deck-link-${deck.id}`}
               title={
                 userCanManageLinks
@@ -273,7 +264,7 @@ function DeckLinksPanel({
               ) : (
                 <>
                   <Plus size={14} />
-                  Create Link
+                  Create link
                 </>
               )}
             </Button>
@@ -287,7 +278,7 @@ function DeckLinksPanel({
           </div>
         )}
 
-        <div className="max-h-[420px] overflow-y-auto p-2.5 custom-scrollbar sm:p-3">
+        <div className="max-h-[420px] overflow-y-auto custom-scrollbar">
           {error ? (
             <div className="rounded-lg border border-ui-destructive/20 bg-ui-destructive/10 px-4 py-4 text-sm text-ui-destructive">
               {error instanceof Error
@@ -317,7 +308,7 @@ function DeckLinksPanel({
               </p>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="divide-y divide-ui-border">
               {links.map((link) => {
                 const isPrimary = primaryLink?.id === link.id;
                 const isCopied = copiedLinkId === link.id;
@@ -330,128 +321,71 @@ function DeckLinksPanel({
                     deleteMutation.variables === link.id);
                 const { origin, pathWithQuery } = splitShareUrl(link.share_url);
 
+                const name = link.link_name || getLinkLabel(link, primaryLink?.id);
                 return (
-                  <div
-                    key={link.id}
-                    className="rounded-md border border-ui-border bg-ui-elevated p-3"
-                  >
-                    <div className="grid gap-3 xl:grid-cols-[minmax(180px,0.7fr)_minmax(280px,1.35fr)_auto] xl:items-center">
-                      <div className="flex min-w-0 flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-ui-text">
-                          {link.link_name ||
-                            getLinkLabel(link, primaryLink?.id)}
-                        </span>
+                  <div key={link.id} className="flex min-w-0 flex-col gap-3 py-4 last:pb-1 lg:flex-row lg:items-center lg:gap-6">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm font-semibold" title={name}>{name}</span>
                         {isPrimary && (
-                          <span className="shrink-0 rounded-md border border-ui-primary/30 bg-ui-primary/10 px-2 py-0.5 text-[10px] font-semibold text-ui-text">
+                          <span className="shrink-0 rounded-md bg-ui-border/50 px-2 py-0.5 text-xs font-medium text-ui-text">
                             Primary
                           </span>
                         )}
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-semibold",
-                            link.is_enabled
-                              ? "border-ui-primary/30 bg-ui-primary/10 text-ui-text"
-                              : "border-ui-border bg-ui-subtle text-ui-muted",
-                          )}
-                        >
-                          {link.is_enabled ? "Active" : "Private"}
+                        <span className="hidden shrink-0 text-xs text-ui-muted lg:inline">
+                          · Created {formatLinkCreatedAt(link.created_at)}
                         </span>
                       </div>
+                      <p className="mt-1 truncate text-[13px] text-ui-muted" title={link.share_url}>
+                        {origin}<span className="text-ui-text">{pathWithQuery}</span>
+                      </p>
+                    </div>
 
-                      <div className="flex min-w-0 items-center overflow-hidden rounded-md border border-ui-border bg-ui-surface">
-                        <span className="hidden shrink-0 border-r border-ui-border px-3 py-2 font-mono text-[11px] text-ui-muted sm:block">
-                          {origin}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate px-3 py-2 font-mono text-[11px] text-ui-text">
-                          <span className="sm:hidden">{origin}</span>
-                          {pathWithQuery}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-end">
-                        <span className="text-[10px] text-ui-muted xl:whitespace-nowrap">
-                          Created {formatLinkCreatedAt(link.created_at)}
-                        </span>
-
-                        <div className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[auto_auto_auto_auto] sm:justify-start xl:justify-end">
-                          <Button
-                            type="button"
-                            onClick={() => void handleCopyLink(link)}
-                            disabled={!link.is_enabled || !userCanManageLinks}
-                            className={cn(
-                              "h-9 rounded-md border border-ui-primary bg-ui-primary px-3 text-ui-primary-text hover:bg-ui-primary/90",
-                              isCopied &&
-                                "border-ui-primary bg-ui-primary/90",
-                              (!link.is_enabled || !userCanManageLinks) &&
-                                "cursor-not-allowed border-ui-border bg-ui-subtle text-ui-muted hover:bg-ui-subtle",
-                            )}
-                            data-testid={`copy-deck-link-${link.id}`}
-                          >
-                            <Copy size={14} />
-                            {isCopied ? "Copied" : "Copy"}
-                          </Button>
-
-                          <a
-                            href={link.share_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex h-9 w-9 items-center justify-center rounded-md border border-ui-border bg-ui-surface text-ui-muted transition-colors hover:bg-ui-subtle hover:text-ui-text"
-                            aria-label={`Open link for ${deck.title}`}
-                          >
-                            <ExternalLink size={14} />
-                          </a>
-
-                          <Button
-                            type="button"
-                            onClick={() =>
-                              link.is_enabled
-                                ? requestDisableLink(link)
-                                : void handleEnableLink(link.id)
-                            }
-                            disabled={isPending || !userCanManageLinks}
-                            className={cn(
-                              "h-9 rounded-md border px-3",
-                              link.is_enabled
-                                ? "border-ui-destructive/30 bg-ui-destructive text-ui-surface hover:opacity-90"
-                                : "border-ui-border bg-ui-surface text-ui-text hover:bg-ui-subtle",
-                              (isPending || !userCanManageLinks) &&
-                                "cursor-not-allowed opacity-60",
-                            )}
-                            data-testid={`${link.is_enabled ? "disable" : "enable"}-deck-link-${link.id}`}
-                          >
-                            {isPending &&
-                            ((enableMutation.isPending &&
-                              enableMutation.variables === link.id) ||
-                              (disableMutation.isPending &&
-                                disableMutation.variables === link.id)) ? (
-                              <Loader2 size={14} className="animate-spin" />
-                            ) : (
-                              <Power size={14} />
-                            )}
-                            {link.is_enabled ? "Disable" : "Enable"}
-                          </Button>
-
-                          <Button
-                            type="button"
-                            onClick={() => setDeleteTarget(link)}
-                            disabled={isPending || !userCanManageLinks}
-                            className={cn(
-                              "h-9 rounded-md border border-ui-border bg-ui-surface px-3 text-ui-muted hover:bg-ui-subtle hover:text-ui-text",
-                              (isPending || !userCanManageLinks) &&
-                                "cursor-not-allowed opacity-60",
-                            )}
-                            data-testid={`delete-deck-link-${link.id}`}
-                          >
-                            {deleteMutation.isPending &&
-                            deleteMutation.variables === link.id ? (
-                              <Loader2 size={14} className="animate-spin" />
-                            ) : (
-                              <Trash2 size={14} />
-                            )}
-                            Delete
-                          </Button>
-                        </div>
-                      </div>
+                    <div className="flex flex-wrap items-center gap-1 lg:shrink-0">
+                      <label className="mr-auto flex items-center gap-2.5 pr-3 text-[13px] font-medium lg:mr-2">
+                        <Switch
+                          checked={link.is_enabled}
+                          disabled={isPending || !userCanManageLinks}
+                          onCheckedChange={(enabled) => enabled ? void handleEnableLink(link.id) : requestDisableLink(link)}
+                          aria-label={`Enable sharing for ${name}`}
+                          data-testid={`${link.is_enabled ? "disable" : "enable"}-deck-link-${link.id}`}
+                        />
+                        <span className="min-w-12 text-ui-text">{link.is_enabled ? "Active" : "Private"}</span>
+                      </label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleCopyLink(link)}
+                        disabled={!link.is_enabled || !userCanManageLinks || isPending}
+                        className="bg-ui-surface"
+                        data-testid={`copy-deck-link-${link.id}`}
+                      >
+                        {isCopied ? <Check className="text-ui-primary" /> : <Copy />}
+                        {isCopied ? "Copied" : "Copy link"}
+                      </Button>
+                      <a
+                        href={link.share_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={rowAction()}
+                        aria-label={`Open ${name} in a new tab`}
+                        title="Open in new tab"
+                      >
+                        <ExternalLink />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(link)}
+                        disabled={isPending || !userCanManageLinks}
+                        className={rowAction({ tone: "danger" })}
+                        aria-label={`Delete link ${name}`}
+                        title="Delete link"
+                        data-testid={`delete-deck-link-${link.id}`}
+                      >
+                        {deleteMutation.isPending && deleteMutation.variables === link.id
+                          ? <Loader2 className="animate-spin" /> : <Trash2 />}
+                      </button>
                     </div>
                   </div>
                 );
@@ -714,7 +648,7 @@ function DeckTagMenu({
               ? `Manage tags for ${deck.title} (${selectedTagIds.length} selected)`
               : `Manage tags for ${deck.title}`
           }
-          className={cn(CONTENT_ACTION_CLASS, CONTENT_TAG_ACTION_CLASS)}
+          className={rowAction()}
           title={
             selectedTagIds.length > 0
               ? `${selectedTagIds.length} tag(s) applied`
@@ -793,9 +727,9 @@ export function DecksTable({
     if (!deck.tags || deck.tags.length === 0) return null;
 
     return (
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <div className="my-1 flex min-w-0 flex-wrap items-center gap-1.5">
         {deck.tags.slice(0, 2).map((tag) => (
-          <TagChip key={tag.id} tag={tag} className="text-[8px] px-2 py-0.5" />
+          <TagChip key={tag.id} tag={tag} className="max-w-full px-2 py-0.5 text-xs font-medium normal-case tracking-normal" />
         ))}
         {deck.tags.length > 2 && (
           <span className="text-[10px] font-semibold text-ui-muted">
@@ -849,67 +783,32 @@ export function DecksTable({
     }
   };
 
-  const renderLinkSummary = (
-    deck: DeckWithAnalytics,
-    options?: {
-      showSummary?: boolean;
-      showHelper?: boolean;
-      showCopyButton?: boolean;
-    },
-  ) => {
-    const summary = getDeckLinkSummary(
-      deck.total_link_count ?? 0,
-      deck.active_link_count ?? 0,
-    );
-    const showSummary = options?.showSummary ?? true;
-    const showHelper = options?.showHelper ?? true;
-    const showCopyButton = options?.showCopyButton ?? true;
-    const canQuickCopy = canCopyPrimaryDeckLink(deck) && Boolean(workspaceSlug);
-    const isCopying = copyingPrimaryDeckId === deck.id;
-    const isCopied = copiedPrimaryDeckId === deck.id;
-
+  const renderLinkSummary = (deck: DeckWithAnalytics) => {
+    const summary = getDeckLinkSummary(deck.total_link_count ?? deck.active_link_count ?? 0, deck.active_link_count ?? 0);
     return (
-      <div className="space-y-2">
-        {showSummary && (
-          <p
-            className={cn(
-              "text-[11px] mt-1",
-              summary.isActive ? "text-ui-primary" : "text-ui-muted",
-            )}
-          >
-            {summary.summary}
-          </p>
-        )}
-        {showHelper && (
-          <p className="mt-1 text-[10px] text-ui-muted">
-            {summary.helper}
-          </p>
-        )}
+      <span className="mt-1 flex items-center gap-1.5 text-xs font-normal text-ui-muted">
+        <span aria-hidden="true" className={cn("size-1.5 rounded-full", summary.isActive ? "bg-ui-primary" : "bg-ui-muted")} />
+        {summary.summary}
+      </span>
+    );
+  };
 
-        {showCopyButton && (
-          <div>
-            <button
-              type="button"
-              onClick={() => void handleCopyPrimaryLink(deck)}
-              disabled={!canQuickCopy || isCopying}
-              className={cn(
-                "inline-flex items-center gap-2 rounded-md border px-3 py-2 text-[10px] font-semibold transition-colors",
-                canQuickCopy
-                  ? "border-ui-primary/20 bg-ui-primary/10 text-ui-primary hover:bg-ui-primary/15"
-                  : "cursor-not-allowed border-ui-border bg-ui-subtle text-ui-muted",
-              )}
-              data-testid={`copy-primary-link-${deck.id}`}
-            >
-              {isCopying ? (
-                <Loader2 size={12} className="animate-spin" />
-              ) : (
-                <Copy size={12} />
-              )}
-              {isCopied ? "Copied" : "Copy Link"}
-            </button>
-          </div>
-        )}
-      </div>
+  const renderQuickCopy = (deck: DeckWithAnalytics) => {
+    const isCopied = copiedPrimaryDeckId === deck.id;
+    const isCopying = copyingPrimaryDeckId === deck.id;
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => void handleCopyPrimaryLink(deck)}
+        disabled={!canCopyPrimaryDeckLink(deck) || !workspaceSlug || isCopying}
+        data-testid={`copy-primary-link-${deck.id}`}
+        className="bg-ui-surface"
+      >
+        {isCopying ? <Loader2 className="animate-spin" /> : isCopied ? <Check className="text-ui-primary" /> : <Copy />}
+        {isCopied ? "Copied" : "Copy link"}
+      </Button>
     );
   };
 
@@ -932,12 +831,7 @@ export function DecksTable({
                 onClick={() =>
                   setOpenDeckLinkPanelId(isExpanded ? null : deck.id)
                 }
-                className={cn(
-                  "flex h-10 w-10 items-center justify-center rounded-md border transition-colors",
-                  isExpanded
-                    ? "border-ui-primary/30 bg-ui-primary/10 text-ui-primary"
-                    : "border-ui-border bg-ui-surface text-ui-muted hover:bg-ui-subtle hover:text-ui-text",
-                )}
+                className={cn(rowAction(), isExpanded && "bg-ui-primary/10 text-ui-primary")}
                 aria-expanded={isExpanded}
                 aria-label={`${isExpanded ? "Collapse" : "Expand"} links for ${deck.title}`}
                 data-testid={`manage-deck-links-${deck.id}`}
@@ -951,17 +845,17 @@ export function DecksTable({
               <Link
                 to={getDeckPreviewPath(deck.id)}
                 target="_blank"
-                className="flex items-center gap-3 transition-all group/title"
+                className="group/title flex min-w-0 items-center gap-3"
               >
-                <div className="rounded-md border border-ui-border bg-ui-subtle p-2 text-ui-muted transition-colors group-hover:text-ui-primary">
-                  <FileText size={16} />
-                </div>
-                <span className="block truncate font-medium text-ui-text transition-colors group-hover/title:text-ui-primary">
-                  {deck.title}
+                <FileText size={21} className="shrink-0 text-ui-muted" />
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold text-ui-text transition-colors group-hover/title:text-ui-primary">
+                    {deck.title}
+                  </span>
+                  {renderLinkSummary(deck)}
                 </span>
               </Link>
             </div>
-            {renderLinkSummary(deck, { showCopyButton: false })}
           </TableCell>
           <TableCell className="py-4">{renderAppliedTags(deck)}</TableCell>
           <TableCell className="py-4 text-xs text-ui-muted">
@@ -974,11 +868,7 @@ export function DecksTable({
               .replace(/\//g, "-")}
           </TableCell>
           <TableCell className="py-4 text-center">
-            {renderLinkSummary(deck, {
-              showSummary: false,
-              showHelper: false,
-              showCopyButton: true,
-            })}
+            {renderQuickCopy(deck)}
           </TableCell>
           <TableCell className="py-4 text-center text-sm text-ui-text">
             {deck.total_views}
@@ -998,39 +888,35 @@ export function DecksTable({
               : "-"}
           </TableCell>
           <TableCell className="px-4 py-4 text-right">
-            <div className="flex min-w-[168px] shrink-0 items-center justify-end gap-2">
+            <div className="flex items-center justify-end gap-1">
               {renderTagMenu(deck)}
               <Link
                 to={`/analytics/${deck.id}`}
                 data-tour="analytics-btn"
-                className={cn(
-                  CONTENT_ACTION_CLASS,
-                  CONTENT_ANALYTICS_ACTION_CLASS,
-                )}
-                title="View Detailed Analytics"
+                className={rowAction()}
+                aria-label={`View analytics for ${deck.title}`}
+                title="View analytics"
               >
-                <BarChart3 size={16} />
+                <BarChart3 />
               </Link>
               <Link
                 to={`/edit/${deck.id}`}
                 data-tour="edit-btn"
-                className={cn(CONTENT_ACTION_CLASS, CONTENT_EDIT_ACTION_CLASS)}
-                title="Edit Deck"
+                className={rowAction()}
+                aria-label={`Edit ${deck.title}`}
+                title="Edit deck"
               >
-                <Pencil size={16} />
+                <Pencil />
               </Link>
               <button
                 onClick={() => setDeleteTarget(deck)}
                 data-tour="delete-btn"
                 disabled={deleteTarget?.id === deck.id}
-                className={cn(
-                  CONTENT_ACTION_CLASS,
-                  CONTENT_DELETE_ACTION_CLASS,
-                  "disabled:opacity-50",
-                )}
-                title="Delete Deck"
+                className={rowAction({ tone: "danger" })}
+                aria-label={`Delete ${deck.title}`}
+                title="Delete deck"
               >
-                <Trash2 size={16} />
+                <Trash2 />
               </button>
             </div>
           </TableCell>
@@ -1038,7 +924,7 @@ export function DecksTable({
         {isExpanded && (
           <TableRow className="border-ui-border bg-ui-subtle/45 hover:bg-ui-subtle/45">
             <TableCell colSpan={8} className="px-6 py-0">
-              <div className="py-3">
+              <div className="py-5 pl-12">
                 <DeckLinksPanel
                   deck={deck}
                   workspaceSlug={workspaceSlug}
@@ -1053,8 +939,8 @@ export function DecksTable({
   };
 
   return (
-    <DashboardCard className="mt-2 overflow-hidden border-ui-border bg-ui-surface">
-      <div className="divide-y divide-ui-border xl:hidden">
+    <DashboardCard className="mt-2 overflow-hidden border-ui-border bg-ui-surface [container-type:inline-size]">
+      <div className="deck-cards divide-y divide-ui-border">
         {loading ? (
           Array(3)
             .fill(0)
@@ -1088,12 +974,7 @@ export function DecksTable({
                     onClick={() =>
                       setOpenDeckLinkPanelId(isExpanded ? null : deck.id)
                     }
-                    className={cn(
-                      "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-md border transition-colors",
-                      isExpanded
-                        ? "border-ui-primary/30 bg-ui-primary/10 text-ui-primary"
-                        : "border-ui-border bg-ui-surface text-ui-muted hover:bg-ui-subtle hover:text-ui-text",
-                    )}
+                    className={cn(rowAction(), isExpanded && "bg-ui-primary/10 text-ui-primary")}
                     aria-expanded={isExpanded}
                     aria-label={`${isExpanded ? "Collapse" : "Expand"} links for ${deck.title}`}
                     data-testid={`manage-deck-links-${deck.id}`}
@@ -1104,7 +985,7 @@ export function DecksTable({
                       <ChevronRight size={16} />
                     )}
                   </button>
-                  <div className="shrink-0 rounded-md border border-ui-border bg-ui-subtle p-2.5 text-ui-muted">
+                  <div className="mt-1.5 hidden shrink-0 text-ui-muted sm:block">
                     <FileText size={18} />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -1116,24 +997,12 @@ export function DecksTable({
                       {deck.title}
                     </Link>
                     {renderAppliedTags(deck)}
-                    <p className="mt-2 text-xs leading-tight text-ui-muted">
-                      Uploaded {new Intl.DateTimeFormat("en-GB", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      }).format(new Date(deck.created_at))}
-                      {" · "}{deck.total_views} views · {deck.save_count} saves
-                      {deck.last_viewed_at
-                        ? ` · ${new Intl.DateTimeFormat("en-GB", {
-                            day: "2-digit",
-                            month: "2-digit",
-                            year: "numeric",
-                          })
-                            .format(new Date(deck.last_viewed_at))
-                            .replace(/\//g, "-")}`
-                        : ""}
-                    </p>
-                    {renderLinkSummary(deck, { showCopyButton: false })}
+                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ui-muted">
+                      <span>Uploaded {formatLinkCreatedAt(deck.created_at)}</span>
+                      {deck.last_viewed_at && <span>Last viewed {formatLinkCreatedAt(deck.last_viewed_at)}</span>}
+                      <span>{deck.total_views} views · {deck.save_count} saves</span>
+                    </div>
+                    {renderLinkSummary(deck)}
                   </div>
                 </div>
 
@@ -1145,48 +1014,30 @@ export function DecksTable({
                   />
                 )}
 
-                <div className="flex flex-wrap items-center gap-2 border-t border-ui-border pt-3">
+                <div className="flex flex-wrap items-center justify-end gap-1 border-t border-ui-border pt-3">
+                  {!isExpanded && <div className="mr-auto">{renderQuickCopy(deck)}</div>}
                   {renderTagMenu(deck)}
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPrimaryLink(deck)}
-                    disabled={!canCopyPrimaryDeckLink(deck) || !workspaceSlug}
-                    className={cn(CONTENT_ACTION_CLASS, "w-auto gap-2 px-3 text-xs disabled:opacity-50")}
-                  >
-                    <Copy size={14} />
-                    Copy link
-                  </button>
                   <Link
                     to={`/analytics/${deck.id}`}
-                    className={cn(
-                      CONTENT_ACTION_CLASS,
-                      CONTENT_ANALYTICS_ACTION_CLASS,
-                    )}
+                    className={rowAction()}
                     aria-label={`View analytics for ${deck.title}`}
                   >
-                    <BarChart3 size={16} />
+                    <BarChart3 />
                   </Link>
                   <Link
                     to={`/edit/${deck.id}`}
-                    className={cn(
-                      CONTENT_ACTION_CLASS,
-                      CONTENT_EDIT_ACTION_CLASS,
-                    )}
+                    className={rowAction()}
                     aria-label={`Edit ${deck.title}`}
                   >
-                    <Pencil size={16} />
+                    <Pencil />
                   </Link>
                   <button
                     onClick={() => setDeleteTarget(deck)}
                     disabled={deleteTarget?.id === deck.id}
-                    className={cn(
-                      CONTENT_ACTION_CLASS,
-                      CONTENT_DELETE_ACTION_CLASS,
-                      "disabled:opacity-50",
-                    )}
+                    className={rowAction({ tone: "danger" })}
                     aria-label={`Delete ${deck.title}`}
                   >
-                    <Trash2 size={16} />
+                    <Trash2 />
                   </button>
                 </div>
               </article>
@@ -1195,20 +1046,20 @@ export function DecksTable({
         )}
       </div>
 
-      <div className="hidden overflow-x-auto xl:block">
-        <Table className="min-w-[1120px] table-fixed">
+      <div className="deck-table">
+        <Table className="table-fixed">
           <TableHeader>
             <TableRow className="border-ui-border hover:bg-transparent">
-              <TableHead className="w-[30%] px-6 py-4 text-xs font-semibold capitalize text-ui-muted">
+              <TableHead className="px-6 py-4 text-xs font-semibold capitalize text-ui-muted">
                 Name
               </TableHead>
-              <TableHead className="w-[8%] py-4 text-xs font-semibold capitalize text-ui-muted">
+              <TableHead className="w-[124px] py-4 text-xs font-semibold capitalize text-ui-muted">
                 Tags
               </TableHead>
-              <TableHead className="w-[112px] py-4 text-xs font-semibold capitalize text-ui-muted">
+              <TableHead className="w-[104px] py-4 text-xs font-semibold capitalize text-ui-muted">
                 Upload Date
               </TableHead>
-              <TableHead className="w-[128px] py-4 text-center text-xs font-semibold capitalize text-ui-muted">
+              <TableHead className="w-[124px] py-4 text-center text-xs font-semibold capitalize text-ui-muted">
                 Link
               </TableHead>
               <TableHead className="w-[64px] py-4 text-center text-xs font-semibold capitalize text-ui-muted">
@@ -1220,7 +1071,7 @@ export function DecksTable({
               <TableHead className="w-[116px] py-4 text-center text-xs font-semibold capitalize text-ui-muted">
                 Last Viewed
               </TableHead>
-              <TableHead className="w-[192px] px-4 py-4 text-right text-xs font-semibold capitalize text-ui-muted">
+              <TableHead className="w-[188px] px-4 py-4 text-right text-xs font-semibold capitalize text-ui-muted">
                 Actions
               </TableHead>
             </TableRow>

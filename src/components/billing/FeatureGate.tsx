@@ -1,15 +1,22 @@
+import { useProductMilestone } from "../../hooks/useProductMilestone";
+import { productAnalytics, type FeatureContext, type UpgradeSource } from "../../services/productAnalytics";
 import type { ReactNode } from "react";
 import { Clock3, Lock } from "lucide-react";
 import type { FeatureAccess } from "../../services/tierEntitlementService";
 
 interface FeatureGateProps {
+  analyticsContext?: FeatureContext;
+  upgradeSource?: UpgradeSource;
   access: FeatureAccess;
   children?: ReactNode;
   onUpgrade?: () => void;
   compact?: boolean;
 }
 
-export function FeatureGate({ access, children, onUpgrade, compact = false }: FeatureGateProps) {
+export function FeatureGate({ access, children, onUpgrade, compact = false, analyticsContext, upgradeSource = "unknown_feature_gate" }: FeatureGateProps) {
+  const context = { source_surface: "upgrade_prompt" as const, ...analyticsContext, upgrade_source: upgradeSource };
+  useProductMilestone("upgrade_prompt_viewed", `${analyticsContext?.deck_id ?? analyticsContext?.room_id ?? "gate"}:${access.feature?.key ?? upgradeSource}`, access.state === "locked" && Boolean(onUpgrade), context);
+  const selectUpgrade = () => { productAnalytics.capture("upgrade_prompt_selected", context); onUpgrade?.(); };
   if (access.state === "available") return <>{children}</>;
 
   const isComingSoon = access.state === "coming_soon";
@@ -29,7 +36,7 @@ export function FeatureGate({ access, children, onUpgrade, compact = false }: Fe
         {!compact && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}
       </div>
       {!isComingSoon && onUpgrade && (
-        <button type="button" onClick={onUpgrade} className="shrink-0 text-[10px] font-bold uppercase tracking-widest text-deckly-primary hover:underline">
+        <button type="button" onClick={selectUpgrade} className="shrink-0 text-[10px] font-bold uppercase tracking-widest text-deckly-primary hover:underline">
           Upgrade
         </button>
       )}

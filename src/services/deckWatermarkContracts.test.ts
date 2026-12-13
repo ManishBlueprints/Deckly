@@ -18,7 +18,7 @@ const signingFunction = read("supabase/functions/sign-deck-url/index.ts");
 const processingFunction = read("supabase/functions/document-processing/index.ts");
 const dispatchFunction = read("supabase/functions/dispatch-document-processing/index.ts");
 const reconcileFunction = read("supabase/functions/reconcile-document-processing/index.ts");
-const cleanupFunction = read("supabase/functions/cleanup-document-processing/index.ts");
+const cleanupFunction = read("supabase/functions/cleanup-document-processing/cleanup.ts");
 const webhookFunction = read("supabase/functions/cloudconvert-webhook/index.ts");
 const cloudConvertClient = read("supabase/functions/_shared/cloudconvert.ts");
 const lifecycleMigration = read("supabase/migrations/20260818000001_document_processing_lifecycle.sql");
@@ -64,10 +64,10 @@ describe("deck watermark contracts", () => {
   it("fails access and download controls closed while entitlements load", () => {
     expect(manageDeck).toContain('canUseAccessControls={accessControls.access.state === "available"}');
     expect(manageDeck).toContain('canUseDownloadControls={downloadControls.access.state === "available"}');
-    expect(manageDeck).toContain('watermarkControls.isLoading || watermarkControls.access.state === "available"');
+    expect(manageDeck).toContain('canUseWatermarking={watermarkControls.access.state === "available"}');
     expect(deckSettingsForm).toContain('canUseAccessControls={accessControls.access.state === "available"}');
     expect(deckSettingsForm).toContain('canUseDownloadControls={downloadControls.access.state === "available"}');
-    expect(deckSettingsForm).toContain('watermarkControls.isLoading || watermarkControls.access.state === "available"');
+    expect(deckSettingsForm).toContain('canUseWatermarking={watermarkControls.access.state === "available"}');
     expect(deckSettingsForm).toContain("Object.prototype.hasOwnProperty.call(TIER_CONFIG, persistedTier)");
   });
 

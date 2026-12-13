@@ -63,7 +63,7 @@ describe("document processing hardening contracts", () => {
   });
 
   it("does not finalize cleanup after a failed deck read", () => {
-    const cleanup = read("supabase/functions/cleanup-document-processing/index.ts");
+    const cleanup = read("supabase/functions/cleanup-document-processing/cleanup.ts");
     expect(cleanup).toContain("if (deckError) throw deckError;");
   });
 

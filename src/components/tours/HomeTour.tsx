@@ -74,7 +74,7 @@ export const HomeTour: React.FC<HomeTourProps> = ({ deckCount }) => {
   };
 
   return (
-    <JoyrideWrapper
+    <JoyrideWrapper tourId="HomeTour"
       key="home-tour"
       steps={activeStep}
       run={run}

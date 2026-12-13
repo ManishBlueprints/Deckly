@@ -1,11 +1,16 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { Session } from "@supabase/supabase-js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import DeckAnalytics from "../pages/DeckAnalytics";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ContentView } from "../components/dashboard/ContentView";
 import { DashboardView } from "../components/dashboard/DashboardView";
 import { WorkspaceShell } from "../components/layout/WorkspaceShell";
+import { PresentationThemeBoundary } from "../components/ui/presentation-theme-boundary";
+import { DataRoomDocumentViewer } from "../components/viewer/DataRoomDocumentViewer";
+import { AiSummarySidebar, type AiSummarySidebarChatMessage } from "../components/viewer/AiSummarySidebar";
+import { buildDataRoomSidebarSections } from "../components/viewer/dataRoomSidebarUtils";
 import { SavedLibraryView } from "../components/saved-decks/SavedDecksView";
 import { TAG_COLOR_OPTIONS } from "../constants/itemColors";
 import { AuthContextProvider, type AuthContextType } from "../contexts/AuthContext";
@@ -16,6 +21,7 @@ import Profile from "../pages/Profile";
 import type {
   BrandingSettings,
   DataRoom,
+  Deck,
   DeckWithAnalytics,
   LibraryFolder,
   LibraryTag,
@@ -26,6 +32,31 @@ import type {
 
 const STORY_USER_ID = "storybook-user";
 const FIXED_NOW = "2026-08-20T10:00:00+05:30";
+
+function RoomSummaryNavigation({ isOwner }: { isOwner: boolean }) {
+  const [roomDecks] = useState<Deck[]>(() => decks.map(deck => ({
+    ...deck, status: "CONVERTING",
+    pages: [{ page_number: 1, image_url: "/vite.svg", width: 640, height: 360 }],
+  })));
+  const [selected, setSelected] = useState<Deck | null>(roomDecks[0]);
+  const sections = buildDataRoomSidebarSections(roomDecks.map((deck, i) => ({
+    id: deck.id, deck_id: deck.id, data_room_id: "room-summary", folder_id: i ? "finance" : null,
+    display_order: i, added_at: FIXED_NOW, deck,
+  })), [{ id: "finance", name: "Finance" }]);
+
+  return (
+    <PresentationThemeBoundary followTheme>
+      <div className="fixed inset-0 flex">
+        <DataRoomDocumentViewer
+          roomId="room-summary" roomName="Investor room" sections={sections} selectedDeck={selected}
+          onSelectDeck={setSelected} isOwner={isOwner}
+        >
+          <span className="px-2 text-xs text-ui-muted">{isOwner ? "Owner preview" : "Shared room"}</span>
+        </DataRoomDocumentViewer>
+      </div>
+    </PresentationThemeBoundary>
+  );
+}
 
 const profile: UserProfile = {
   id: STORY_USER_ID,
@@ -249,6 +280,56 @@ export const ContentEmpty: Story = { render: () => {
   return <ShellStory activePath="/content" action="New deck" client={client}><ContentView /></ShellStory>;
 } };
 
+export const RoomSummaryNavigationShared: Story = { render: () => (
+  <StoryProviders client={createStoryClient(client => seedRooms(client, [], 3))} initialPath="/room/summary">
+    <RoomSummaryNavigation isOwner={false} />
+  </StoryProviders>
+) };
+
+export const RoomSummaryNavigationOwner: Story = { render: () => (
+  <StoryProviders client={createStoryClient(client => seedRooms(client, [], 3))} initialPath="/preview/room/summary">
+    <RoomSummaryNavigation isOwner />
+  </StoryProviders>
+) };
+
+function DocumentSummaryPanel() {
+  const [open, setOpen] = useState(true);
+  const [draft, setDraft] = useState("");
+  const [messages, setMessages] = useState<AiSummarySidebarChatMessage[]>([]);
+  const summary = [
+    "## Standouts from deck",
+    "- Three pilot teams use the product in weekly diligence reviews.",
+    "- The team is testing a usage-based pricing model.",
+    "",
+    "## Overview",
+    "The company builds tools that help investment teams review and share documents. Its current focus is on organizing diligence material and reducing the time needed to brief a new reviewer.",
+    "",
+    "## Evidence and risks",
+    "The deck describes the pilot workflow and early usage. It does not provide retention data or revenue by customer. Ask the team how it measures repeat use and how many pilots are expected to convert.",
+    "",
+    "## Scorecard",
+    "Market: 80% — Demand is supported by three pilot teams.",
+    "Team: 75% — The founders have previous workflow software experience.",
+  ].join("\n");
+  return (
+    <AiSummarySidebar
+      isOpen={open} roomDocked onClose={() => setOpen(false)} onRequireAuth={() => undefined}
+      documentTitle="Series A Narrative" privacyLabel="Owner preview" summary={summary}
+      summaryMeta={[{ label: "AI credits left", value: "5 left today" }]}
+      chatMessages={messages} chatInputValue={draft} onChatInputChange={setDraft}
+      onChatSubmit={() => {
+        setMessages([
+          { id: "question", role: "user", content: draft },
+          { id: "answer", role: "assistant", content: "The deck cites three pilot teams. It does not report paid conversions." },
+        ]);
+        setDraft("");
+      }}
+    />
+  );
+}
+
+export const DocumentSummary: Story = { render: () => <DocumentSummaryPanel /> };
+
 export const RoomsPopulated: Story = { render: () => {
   const client = createStoryClient((queryClient) => seedRooms(queryClient, rooms, 5));
   return <StoryProviders client={client} initialPath="/rooms"><DataRoomsPage /></StoryProviders>;
@@ -297,4 +378,39 @@ export const ProfilePlan: Story = { render: () => {
     });
   });
   return <StoryProviders client={client} initialPath="/profile?section=tier"><main><Profile /></main></StoryProviders>;
+} };
+
+export const DocumentAnalytics: Story = { render: () => {
+  const deck = decks[0];
+  const key = [deck.id, STORY_USER_ID];
+  const created = "2026-08-18T09:15:00Z";
+  const people = ["Maya Shah", "Oliver Reed", "Priya Nair", "Daniel Park", "Sara Chen", "Arjun Rao", "Lena Fischer", "Nora Ali", "James Miller"];
+  const visitors = people.map((name, i) => ({
+    visitorId: String(i), viewerEmail: name.toLowerCase().replace(" ", ".") + "@example.invalid",
+    totalVisits: i < 4 ? 6 : 2, totalTime: i < 4 ? 180 - i * 15 : 30, distinctDays: i < 4 ? 2 : 1,
+    isEngaged: i < 4, signals: i === 0
+      ? ["Revisited", "Viewed multiple times", "Spent time on key slides", "Returned quickly", "Extended viewing"]
+      : i < 4 ? ["Revisited", "Viewed multiple times", "Extended viewing"] : [],
+    slideBreakdown: [{ page: 1, time: 15 }, { page: 2, time: i === 0 ? 45 : 15 }, ...(i < 4 ? [{ page: 3, time: i === 0 ? 120 : 150 - i * 15 }] : [])],
+  }));
+  const client = createStoryClient(q => {
+    seedPortfolio(q);
+    q.setQueryData(["deck", deck.id], deck);
+    q.setQueryData(["pricing-catalog"], { tiers: [{ tier: profile.tier, features: ["page_analytics", "visitor_signals"].map(key => ({ key, included: true, availability: "live" })) }] });
+    q.setQueryData(["deck-stats", deck.id, true, STORY_USER_ID], [58, 46, 33].map((total_views, i) => ({
+      page_number: i + 1, total_views, total_time_seconds: [1231, 1708, 1172][i],
+    })));
+    q.setQueryData(["unique-visitor-count", ...key], 48);
+    q.setQueryData(["visitor-signals", ...key], visitors);
+    q.setQueryData(["deck-bookmarks", ...key], people.slice(0, 8).map(full_name => ({ profiles: { full_name }, created_at: created })));
+    q.setQueryData(["deck-locations", ...key], { countries: [{ name: "India", count: 62 }, { name: "United States", count: 45 }], cities: [{ name: "Bengaluru", country: "India", count: 40 }] });
+    q.setQueryData(["deck-link-stats", ...key], [{ link_id: "main", link_name: "Default link", is_primary: true, is_enabled: true, total_views: 58, unique_visitors: 48, total_time_seconds: 4111 }]);
+    q.setQueryData(["deck-download-analytics", ...key], {
+      total_downloads: 14, unique_downloaders: 9, links: [{ link_id: "main", total_downloads: 14, unique_downloaders: 9 }],
+      downloaders: visitors.map((v, i) => ({ visitor_id: v.visitorId, viewer_email: v.viewerEmail, total_downloads: i < 5 ? 2 : 1, latest_download_at: created })),
+    });
+  });
+  return <StoryProviders client={client} initialPath={`/analytics/${deck.id}`}>
+    <Routes><Route path="/analytics/:deckId" element={<DeckAnalytics />} /></Routes>
+  </StoryProviders>;
 } };

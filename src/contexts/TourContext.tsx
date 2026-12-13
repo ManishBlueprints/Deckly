@@ -1,3 +1,4 @@
+import { productAnalytics } from "../services/productAnalytics";
 /* eslint-disable react-refresh/only-export-components */
 import React, { createContext, useContext, useCallback, useMemo } from "react";
 import { useAuth } from "./AuthContext";
@@ -7,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 export interface TourContextType {
   hasCompletedTour: (tourId: keyof TutorialState) => boolean;
-  markTourComplete: (tourId: keyof TutorialState) => Promise<void>;
+  markTourComplete: (tourId: keyof TutorialState, completionMethod?: "submitted" | "skipped") => Promise<void>;
   resetTours: () => Promise<void>;
 }
 
@@ -46,7 +47,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const markTourComplete = useCallback(
-    async (tourId: keyof TutorialState) => {
+    async (tourId: keyof TutorialState, completionMethod: "submitted" | "skipped" = "submitted") => {
       if (!session?.user?.id) return;
 
       const updateData: Partial<TutorialState> = { [tourId]: true };
@@ -75,9 +76,14 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({
         console.error("Failed to update tutorial state", error);
         // Refresh to get actual server state on error
         refreshProfile();
+        if (["workspace_setup_completed", "profile_onboarding_completed", "onboarding_completed"].includes(tourId)) productAnalytics.capture("onboarding_failed", { source_surface: "onboarding", workspace_id: session.user.id, plan: profile?.tier, failure_code: "onboarding_persist_failed" });
+      } else if (tourId === "onboarding_completed") {
+        productAnalytics.capture("onboarding_completed", { source_surface: "onboarding", workspace_id: session.user.id, plan: profile?.tier, completion_method: completionMethod, event_id: `onboarding:${session.user.id}:completed` });
+      } else if (tourId === "workspace_setup_completed" || tourId === "profile_onboarding_completed") {
+        productAnalytics.capture("onboarding_step_completed", { source_surface: "onboarding", workspace_id: session.user.id, plan: profile?.tier, step: tourId === "workspace_setup_completed" ? "workspace" : "about-you", completion_method: completionMethod, event_id: `onboarding:${session.user.id}:${tourId}` });
       }
     },
-    [session, queryClient, refreshProfile],
+    [session, queryClient, refreshProfile, profile?.tier],
   );
 
   const resetTours = useCallback(async () => {

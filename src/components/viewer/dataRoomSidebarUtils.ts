@@ -1,14 +1,15 @@
-import { DataRoomDocument } from "../../types";
+import type { DataRoomDocument, Deck } from "../../types";
 
 export type DataRoomSidebarSection = {
   id: string;
   title: string;
   documents: DataRoomDocument[];
   icon: "documents" | "folder";
-  collapsible?: boolean;
-  expanded?: boolean;
-  onToggle?: () => void;
 };
+
+export function getRoomDecksInBrowseOrder(sections: DataRoomSidebarSection[]): Deck[] {
+  return sections.flatMap(section => section.documents.flatMap(({ deck }) => deck ? [deck] : []));
+}
 
 export function buildDataRoomSidebarSections(
   documents: DataRoomDocument[],
@@ -60,7 +61,6 @@ export function buildDataRoomSidebarSections(
         "Folder",
       documents: docsByFolder.get(folderId) || [],
       icon: "folder",
-      collapsible: true,
     });
   });
 

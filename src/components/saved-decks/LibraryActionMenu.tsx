@@ -1,3 +1,4 @@
+import { rowAction } from "../ui/button-variants";
 import { useState } from "react";
 import {
   DropdownMenu,
@@ -72,7 +73,7 @@ export function LibraryActionMenu({
       <DropdownMenu>
         <DropdownMenuTrigger
           aria-label={`${item.title} actions`}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-ui-border bg-ui-surface text-ui-muted transition-colors hover:bg-ui-subtle hover:text-ui-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
+          className={rowAction()}
         >
           <MoreHorizontal size={18} />
         </DropdownMenuTrigger>
