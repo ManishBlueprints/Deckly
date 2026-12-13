@@ -174,6 +174,7 @@ export const evaluateSignedInAiSummaryQuota = (
     usageCount,
     cachedReopen: options?.cachedReopen,
     now: options?.now,
+    limitPer24Hours: options?.limitPer24Hours,
   });
 
 export const evaluateGuestAiSummaryQuota = (

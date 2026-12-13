@@ -56,6 +56,7 @@ export interface AiSummaryCacheWriteInput extends AiSummaryCacheKey {
   error_message?: string | null;
   expires_at?: Date | null;
   generated_at?: Date | null;
+  generated_by?: string | null;
   last_accessed_at?: Date | null;
   now?: Date;
 }
@@ -154,6 +155,7 @@ export const buildAiSummaryCacheRowPayload = (
     error_message: input.error_message ?? null,
     expires_at: toIso(expiresAt),
     generated_at: toIso(generatedAt),
+    generated_by: input.generated_by ?? null,
     last_accessed_at: toIso(input.last_accessed_at ?? now),
     updated_at: now.toISOString(),
   };

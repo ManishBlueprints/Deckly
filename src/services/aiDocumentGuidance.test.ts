@@ -39,9 +39,32 @@ describe("AI document guidance", () => {
     expect(buildDeckChatEvidence(result, result.content_hash!, "When was the workshop?", [
       { pages: [1], text: "The workshop is on September 4." },
     ])).toEqual([expect.objectContaining({
-      source_label: "Scan (model-generated scan notes)",
+      source_label: "Scan (model-generated scan notes, Pages 1)",
       snippet_text: expect.stringContaining("September 4"),
     })]);
+  });
+
+  it("keeps page references on later scan windows and separates neighboring batches", async () => {
+    const resolution = await buildAiScopeResolution(
+      { scope_type: "deck", scope_id: "scan", scope_label: "Scan" },
+      [{ id: "scan", title: "Scan", file_type: "pdf", pages: [
+        { page_number: 1, image_url: "https://example.invalid/scan.webp" },
+      ] }],
+    );
+    const snippets = buildDeckChatEvidence(resolution, resolution.content_hash!, "orchid", [
+      { pages: [1, 2], text: "Opening remarks. ".repeat(55) + "The orchid delivery is on Friday." },
+      { pages: [3, 4], text: "The orchid installation begins on Monday." },
+    ]);
+    expect(snippets).toHaveLength(2);
+    expect(snippets.find(snippet => snippet.snippet_text.includes("delivery"))).toMatchObject({
+      source_label: "Scan (model-generated scan notes, Pages 1, 2)",
+      snippet_text: expect.stringMatching(/^Pages 1, 2: .*orchid delivery/),
+      metadata: { source_chunk_index: 1 },
+    });
+    expect(snippets.find(snippet => snippet.snippet_text.includes("installation"))).toMatchObject({
+      snippet_text: "Pages 3, 4: The orchid installation begins on Monday.",
+      metadata: { source_chunk_index: 0 },
+    });
   });
 
   it.each(["one_shot", "aggregate", "source"] as const)("gives %s summaries a document-appropriate format", mode => {

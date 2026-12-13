@@ -331,7 +331,7 @@ const buildResult = (args: {
   cache: {
     state: args.cacheState.state,
     hit: args.cacheState.state !== "miss" && args.cacheState.state !== "stale",
-    cached_reopen: args.cacheState.cached_reopen,
+    cached_reopen: args.freshness.state === "cached" && args.cacheState.cached_reopen,
     should_regenerate: args.cacheState.should_regenerate,
   },
   usage: args.usage,
@@ -524,7 +524,7 @@ export const createAiSummaryInitialOrchestrator = (
             (updatedCacheLookup.summary_metadata.strategy as AiSummaryStrategy | null | undefined) ?? null,
           summaryMetadata: updatedCacheLookup.summary_metadata,
           usage: {
-            quota: quotaDecision,
+            quota: buildQuotaDecision(request.actor, usageCount, now, true),
             usage_count: usageCount,
           },
           freshness: {
@@ -623,14 +623,21 @@ export const createAiSummaryInitialOrchestrator = (
         if (scan.missing.length) summaryMetadata.partial_data = true;
       }
 
+      const generatedBy = request.actor.type === "signed_in" && quotaDecision.chargeable
+        ? request.actor.user_id
+        : null;
       const readyCache = await dependencies.writeCache({
         ...cacheKey,
         status: "ready",
         summary_text: summaryText,
         summary_metadata: summaryMetadata,
+        ...(generatedBy && {
+          generated_by: generatedBy,
+          generated_at: request.now ?? new Date(),
+        }),
         now,
       });
-      const usageRecorded = await recordChargeableUsage();
+      const usageRecorded = Boolean(generatedBy) || await recordChargeableUsage();
 
       return buildResult({
         status: "completed",

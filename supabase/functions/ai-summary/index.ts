@@ -653,37 +653,6 @@ const authorizeScopeAccess = async (
   return Boolean(data);
 };
 
-const getOwnedIds = async (
-  supabaseClient: SupabaseClient,
-  table: "decks" | "data_rooms" | "data_room_folders",
-  userId: string,
-): Promise<string[]> => {
-  if (table === "decks") {
-    const { data, error } = await supabaseClient
-      .from("decks")
-      .select("id")
-      .eq("user_id", userId);
-    if (error) throw error;
-    return (data ?? []).map((row) => String((row as { id: string }).id));
-  }
-
-  if (table === "data_rooms") {
-    const { data, error } = await supabaseClient
-      .from("data_rooms")
-      .select("id")
-      .eq("user_id", userId);
-    if (error) throw error;
-    return (data ?? []).map((row) => String((row as { id: string }).id));
-  }
-
-  const { data, error } = await supabaseClient
-    .from("data_room_folders")
-    .select("id, data_rooms!inner(user_id)")
-    .eq("data_rooms.user_id", userId);
-  if (error) throw error;
-  return (data ?? []).map((row) => String((row as { id: string }).id));
-};
-
 const getGuestSummaryUsageCount = async (
   supabaseClient: SupabaseClient,
   ipAddress: string,
@@ -884,28 +853,6 @@ const createChatService = (supabaseClient: SupabaseClient) =>
     },
   });
 
-const countSummaryRowsForOwnedScopes = async (
-  supabaseClient: SupabaseClient,
-  scopeType: "deck" | "folder" | "data_room",
-  scopeIds: string[],
-  windowStartIso: string,
-  nowIso: string,
-): Promise<number> => {
-  if (scopeIds.length === 0) return 0;
-
-  const { count, error } = await supabaseClient
-    .from("ai_summary_cache")
-    .select("id", { count: "exact", head: true })
-    .eq("scope_type", scopeType)
-    .in("scope_id", scopeIds)
-    .in("status", ["ready", "no_content"])
-    .gte("generated_at", windowStartIso)
-    .lte("generated_at", nowIso);
-
-  if (error) throw error;
-  return count ?? 0;
-};
-
 const getSignedInUsageCount = async (
   supabaseClient: SupabaseClient,
   userId: string,
@@ -914,37 +861,15 @@ const getSignedInUsageCount = async (
   const windowStart = new Date(
     now.getTime() - AI_SUMMARY_QUOTA_WINDOW_HOURS * 60 * 60 * 1000,
   );
-  const [deckIds, folderIds, roomIds] = await Promise.all([
-    getOwnedIds(supabaseClient, "decks", userId),
-    getOwnedIds(supabaseClient, "data_room_folders", userId),
-    getOwnedIds(supabaseClient, "data_rooms", userId),
-  ]);
+  const { count, error } = await supabaseClient
+    .from("ai_signed_in_summary_usage")
+    .select("user_id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .gte("consumed_at", windowStart.toISOString())
+    .lte("consumed_at", now.toISOString());
 
-  const [deckCount, folderCount, roomCount] = await Promise.all([
-    countSummaryRowsForOwnedScopes(
-      supabaseClient,
-      "deck",
-      deckIds,
-      windowStart.toISOString(),
-      now.toISOString(),
-    ),
-    countSummaryRowsForOwnedScopes(
-      supabaseClient,
-      "folder",
-      folderIds,
-      windowStart.toISOString(),
-      now.toISOString(),
-    ),
-    countSummaryRowsForOwnedScopes(
-      supabaseClient,
-      "data_room",
-      roomIds,
-      windowStart.toISOString(),
-      now.toISOString(),
-    ),
-  ]);
-
-  return deckCount + folderCount + roomCount;
+  if (error) throw error;
+  return count ?? 0;
 };
 
 const callOpenAiSummary = async (
@@ -1187,6 +1112,7 @@ Deno.serve(async (request: Request) => {
                 (input.status === "pending"
                   ? null
                   : (input.now ?? new Date()).toISOString()),
+              generated_by: input.generated_by ?? null,
               last_accessed_at:
                 (input.last_accessed_at ?? input.now ?? new Date())
                   .toISOString(),
@@ -1514,7 +1440,7 @@ Deno.serve(async (request: Request) => {
       claimCache: (input) => cacheService.claimCache(input),
       writeCache: (input) => cacheService.writeCache(input),
       getUsageCount: (_, currentNow) =>
-        getSignedInUsageCount(supabaseClient, authenticatedUser.id, currentNow),
+        getSignedInUsageCount(supabaseClient, actor.user_id, currentNow),
       generateSummary: callOpenAiSummary,
     });
 
