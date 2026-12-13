@@ -1,3 +1,4 @@
+import { productAnalytics } from "../../services/productAnalytics";
 import { useState, useRef, useEffect } from "react";
 import {
   X,
@@ -240,6 +241,7 @@ export function MascotSettingsModal({
         onClose();
       }
     } catch (err: unknown) {
+      if (setupMode) productAnalytics.capture("onboarding_failed", { source_surface: "onboarding", workspace_id: userProfile?.id, plan: userProfile?.tier, step: "workspace", failure_code: "workspace_save_failed" });
       setError(getWorkspaceSaveErrorMessage(err));
     } finally {
       setSaving(false);

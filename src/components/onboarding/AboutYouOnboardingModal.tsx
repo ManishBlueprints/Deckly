@@ -1,3 +1,4 @@
+import { productAnalytics } from "../../services/productAnalytics";
 import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
 
@@ -109,6 +110,7 @@ export function AboutYouOnboardingModal({
       await refreshProfile();
       onComplete();
     } catch (err: unknown) {
+      productAnalytics.capture("onboarding_failed", { source_surface: "onboarding", workspace_id: profile.id, plan: profile.tier, step: "about-you", failure_code: "profile_save_failed" });
       onCompletionFailed();
       const message = err instanceof Error ? err.message : String(err);
       setError(message || "Failed to save onboarding details.");
@@ -124,11 +126,12 @@ export function AboutYouOnboardingModal({
     setSaving(true);
     setError(null);
     try {
-      await markTourComplete("profile_onboarding_completed");
-      await markTourComplete("onboarding_completed");
+      await markTourComplete("profile_onboarding_completed", "skipped");
+      await markTourComplete("onboarding_completed", "skipped");
       await refreshProfile();
       onComplete();
     } catch (err: unknown) {
+      productAnalytics.capture("onboarding_failed", { source_surface: "onboarding", workspace_id: profile.id, plan: profile.tier, step: "about-you", failure_code: "profile_save_failed" });
       onCompletionFailed();
       const message = err instanceof Error ? err.message : String(err);
       setError(message || "Failed to finish onboarding.");

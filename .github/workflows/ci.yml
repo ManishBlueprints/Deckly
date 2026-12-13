@@ -10,6 +10,28 @@ permissions:
   contents: read
 
 jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.7.2
+      - name: Check Edge Functions and exercise cleanup and billing
+        working-directory: supabase/functions
+        run: |
+          deno check --frozen */index.ts
+          deno test --frozen --allow-env _shared/*.test.ts cleanup-document-processing/cleanup.test.ts
+      - name: Replay migrations on a disposable local stack
+        run: npx --no-install supabase db start
+      - run: npm run test:db
+
   build:
     runs-on: ubuntu-latest
     env:
@@ -19,10 +41,10 @@ jobs:
       VITE_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       - name: Use Node.js 24.x
-        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: "npm"

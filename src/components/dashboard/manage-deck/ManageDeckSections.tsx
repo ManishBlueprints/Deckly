@@ -1,3 +1,5 @@
+import { captureAccessIntent } from "../../../services/featureAnalytics";
+import type { FeatureContext } from "../../../services/productAnalytics";
 import React, { useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -16,7 +18,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { TIER_CONFIG } from "../../../constants/tiers";
+import { TIER_CONFIG, type Tier } from "../../../constants/tiers";
 import { UserProfile } from "../../../types";
 import { Input } from "../../ui/input";
 import { Label } from "../../ui/label";
@@ -167,7 +169,7 @@ export function ManageDeckUploadSection({
                     : "text-ui-muted hover:text-ui-text",
                 )}
               >
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={userProfile && !config.allowInteractive ? "PRO" : undefined} />
                 INTERACTIVE
               </button>
             </div>
@@ -338,9 +340,12 @@ export function ManageDeckDetailsSection({
 }
 
 interface AccessSectionProps {
+  analyticsContext: FeatureContext;
   requireEmail: boolean;
   requirePassword: boolean;
   allowDownload: boolean;
+  accessUpgradeTier?: Tier;
+  downloadUpgradeTier?: Tier;
   canUseAccessControls: boolean;
   canUseDownloadControls: boolean;
   accessControlsLoading?: boolean;
@@ -362,9 +367,12 @@ interface AccessSectionProps {
 }
 
 export function ManageDeckAccessSection({
+  analyticsContext,
   requireEmail,
   requirePassword,
   allowDownload,
+  accessUpgradeTier,
+  downloadUpgradeTier,
   canUseAccessControls,
   canUseDownloadControls,
   accessControlsLoading = false,
@@ -418,7 +426,7 @@ export function ManageDeckAccessSection({
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={accessUpgradeTier} />
                 Email Required
               </p>
               <p className="mt-0.5 text-xs text-ui-muted">ID authentication</p>
@@ -428,6 +436,7 @@ export function ManageDeckAccessSection({
             checked={requireEmail}
             disabled={accessControlsLoading}
             onCheckedChange={(checked) => {
+              captureAccessIntent(analyticsContext, "email", checked);
               if (checked && !canUseAccessControls) return onAccessUpsell();
               onRequireEmailChange(checked);
             }}
@@ -456,7 +465,7 @@ export function ManageDeckAccessSection({
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={accessUpgradeTier} />
                 Gate Access
               </p>
               <p className="mt-0.5 text-xs text-ui-muted">Password lock</p>
@@ -466,6 +475,7 @@ export function ManageDeckAccessSection({
             checked={requirePassword}
             disabled={accessControlsLoading}
             onCheckedChange={(checked) => {
+              captureAccessIntent(analyticsContext, "password", checked);
               if (checked && !canUseAccessControls) return onAccessUpsell();
               onRequirePasswordChange(checked);
             }}
@@ -494,7 +504,7 @@ export function ManageDeckAccessSection({
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={downloadUpgradeTier} />
                 Downloads
               </p>
               <p className="mt-0.5 text-xs text-ui-muted">
@@ -506,6 +516,7 @@ export function ManageDeckAccessSection({
             checked={allowDownload}
             disabled={downloadControlsLoading}
             onCheckedChange={(checked) => {
+              captureAccessIntent(analyticsContext, "downloads", checked);
               if (checked && !canUseDownloadControls) {
                 onDownloadUpsell();
                 return;
@@ -541,7 +552,7 @@ export function ManageDeckAccessSection({
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={accessUpgradeTier} />
                 Expiration
               </p>
               <p className="mt-0.5 text-xs text-ui-muted">Duration control</p>
@@ -551,6 +562,7 @@ export function ManageDeckAccessSection({
             checked={enableExpiry}
             disabled={accessControlsLoading}
             onCheckedChange={(checked) => {
+              captureAccessIntent(analyticsContext, "expiry", checked);
               if (checked && !canUseAccessControls) return onAccessUpsell();
               onEnableExpiryChange(checked);
             }}

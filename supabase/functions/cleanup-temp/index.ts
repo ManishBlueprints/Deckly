@@ -52,7 +52,7 @@ Deno.serve(async (req: Request) => {
           await deleteObjects("decks", chunk);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          console.error(`Delete error for chunk ${Math.floor(i / BATCH_SIZE) + 1}:`, message);
+          console.error("Delete error for chunk.", { chunk: Math.floor(i / BATCH_SIZE) + 1, error: message });
           failedBatches.push({ chunk, error: message });
         }
       }

@@ -1,4 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { analyticsId } from "../utils/analyticsId";
+import { productAnalytics, type AnalyticsSourceSurface } from "../services/productAnalytics";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   aiSummaryService,
@@ -9,12 +11,13 @@ import { analyticsService } from "../services/analyticsService";
 import { TIER_CONFIG, type Tier } from "../constants/tiers";
 import { useMyEntitlements } from "./useTierEntitlements";
 import type { AiSummaryInitialResult } from "../services/aiSummaryInitialOrchestrator";
-import type { AiScopeType } from "../services/aiScopeResolutionBuilder";
+import type { AiRoomAccess, AiScopeType } from "../services/aiScopeResolutionBuilder";
 
 export interface AiSummaryPanelScope {
   scope_type: AiScopeType;
   scope_id: string;
   scope_label?: string | null;
+  room_access?: AiRoomAccess;
 }
 
 export interface AiSummaryPanelMetaItem {
@@ -23,6 +26,7 @@ export interface AiSummaryPanelMetaItem {
 }
 
 export interface UseAiSummaryPanelOptions {
+  sourceSurface?: AnalyticsSourceSurface;
   onRequireAuth: () => void;
   isGuest: boolean;
   tier?: Tier;
@@ -58,6 +62,14 @@ const getSummaryNotice = (result: AiSummaryInitialResult): {
 
     return {
       notice: "No summaries left today on your current plan.",
+      tone: "warning",
+    };
+  }
+
+    const missingPages = result.metadata?.summary_metadata?.scan_missing_pages;
+  if (Array.isArray(missingPages) && missingPages.length) {
+    return {
+      notice: `This summary couldn't cover pages ${missingPages.join(", ")}.`,
       tone: "warning",
     };
   }
@@ -122,6 +134,7 @@ const getSummaryText = (result: AiSummaryInitialResult | null): string | null =>
 
 export function useAiSummaryPanel({
   onRequireAuth,
+  sourceSurface = "saved_library",
   isGuest,
   tier,
 }: UseAiSummaryPanelOptions) {
@@ -137,7 +150,18 @@ export function useAiSummaryPanel({
   const [summaryNoticeTone, setSummaryNoticeTone] =
     useState<AiSummaryPanelState["summaryNoticeTone"]>("default");
   const activeRequestKeyRef = useRef<string | null>(null);
+  const mounted = useRef(false);
 
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      activeRequestKeyRef.current = null;
+    };
+  }, []);
+
+  const failedSummaryScope = useRef<string | null>(null);
+  const failedChatScope = useRef<string | null>(null);
   const isChatLocked = isGuest;
 
   const setResultState = useCallback((result: AiSummaryInitialResult) => {
@@ -154,6 +178,8 @@ export function useAiSummaryPanel({
     scope: AiSummaryPanelScope,
   ): Promise<AiSummaryInitialResult | null> => {
     const requestKey = `${scope.scope_type}:${scope.scope_id}`;
+    const requestId = analyticsId();
+    if (failedSummaryScope.current === requestKey) productAnalytics.capture("ai_summary_retry_clicked", { source_surface: sourceSurface, scope_type: scope.scope_type, scope_id: scope.scope_id, plan: tier, auth_state: isGuest ? "guest" : "signed_in" });
     setActiveScope(scope);
     setIsOpen(true);
 
@@ -161,12 +187,15 @@ export function useAiSummaryPanel({
       scope_type: scope.scope_type,
       scope_id: scope.scope_id,
       scope_label: scope.scope_label ?? null,
+      source_surface: sourceSurface, plan: tier, request_id: requestId,
       auth_state: isGuest ? "guest" : "signed_in",
     });
 
-    activeRequestKeyRef.current = requestKey;
+    activeRequestKeyRef.current = requestId;
+    setSummaryResult(null);
     setChatMessages([]);
     setChatInputValue("");
+    setIsChatLoading(false);
     setIsSummaryLoading(true);
     setSummaryNotice(null);
     setSummaryNoticeTone("default");
@@ -176,15 +205,13 @@ export function useAiSummaryPanel({
         scope_type: scope.scope_type,
         scope_id: scope.scope_id,
         title: scope.scope_label ?? null,
+        ...(scope.room_access && { room_access: scope.room_access }),
       });
-      if (activeRequestKeyRef.current !== requestKey) {
-        return result;
-      }
-      setResultState(result);
       analyticsService.trackAiSummaryResolved({
         scope_type: scope.scope_type,
         scope_id: scope.scope_id,
         scope_label: scope.scope_label ?? null,
+        source_surface: sourceSurface, plan: tier, request_id: requestId,
         auth_state: isGuest ? "guest" : "signed_in",
         status: result.status,
         cache_state: result.cache.state,
@@ -196,26 +223,34 @@ export function useAiSummaryPanel({
         quota_remaining: result.usage.quota?.remaining ?? null,
         quota_scope: result.usage.quota?.scope ?? null,
       });
+      if (activeRequestKeyRef.current === requestId) {
+        failedSummaryScope.current = null;
+        setResultState(result);
+      }
       return result;
     } catch (error) {
-      if (activeRequestKeyRef.current !== requestKey) {
-        return null;
-      }
+      const status = (error as { status?: number } | null)?.status;
       analyticsService.trackAiSummaryResolved({
         scope_type: scope.scope_type,
         scope_id: scope.scope_id,
         scope_label: scope.scope_label ?? null,
+        source_surface: sourceSurface, plan: tier, request_id: requestId,
         auth_state: isGuest ? "guest" : "signed_in",
         status: "error",
+        failure_code: status === 403 || status === 404
+          ? "summary_unavailable"
+          : status === 401 ? "summary_requires_auth" : "summary_failed",
         error_message: error instanceof Error ? error.message : String(error),
       });
+      if (activeRequestKeyRef.current !== requestId) return null;
+      failedSummaryScope.current = requestKey;
       throw error;
     } finally {
-      if (activeRequestKeyRef.current === requestKey) {
+      if (activeRequestKeyRef.current === requestId) {
         setIsSummaryLoading(false);
       }
     }
-  }, [isGuest, setResultState]);
+  }, [isGuest, setResultState, tier, sourceSurface]);
 
   const submitChat = useCallback(async () => {
     if (!activeScope || !summaryResult) return;
@@ -227,10 +262,16 @@ export function useAiSummaryPanel({
       return;
     }
 
+    const chatRequestId = analyticsId();
+    const summaryRequestId = activeRequestKeyRef.current;
+    const isCurrentChat = () => mounted.current && activeRequestKeyRef.current === summaryRequestId;
+    const chatScopeKey = `${activeScope.scope_type}:${activeScope.scope_id}`;
+    if (failedChatScope.current === chatScopeKey) productAnalytics.capture("ai_summary_chat_retry_clicked", { source_surface: sourceSurface, scope_type: activeScope.scope_type, scope_id: activeScope.scope_id, plan: tier });
     analyticsService.trackAiSummaryChatSubmitted({
       scope_type: activeScope.scope_type,
       scope_id: activeScope.scope_id,
       scope_label: activeScope.scope_label ?? null,
+      source_surface: sourceSurface, plan: tier, request_id: chatRequestId,
       auth_state: isGuest ? "guest" : "signed_in",
     });
 
@@ -245,6 +286,7 @@ export function useAiSummaryPanel({
     setChatInputValue("");
 
     try {
+      failedChatScope.current = null;
       const result: AiSummaryChatResult = await aiSummaryService.sendChatMessage({
         scope_type: activeScope.scope_type,
         scope_id: activeScope.scope_id,
@@ -252,56 +294,59 @@ export function useAiSummaryPanel({
         question,
         title: activeScope.scope_label ?? null,
         summary_text: getSummaryText(summaryResult),
+        ...(activeScope.room_access && { room_access: activeScope.room_access }),
       });
-
-      if (Array.isArray(result.messages) && result.messages.length > 0) {
-        const assistantMessage = [...result.messages].reverse().find((message) => message.role === "assistant");
-        if (assistantMessage) {
-          setChatMessages((prev) => [...prev, assistantMessage]);
-        }
-      } else if (result.assistant_message) {
-        setChatMessages((prev) => [...prev, result.assistant_message as AiSummaryChatMessage]);
-      }
 
       analyticsService.trackAiSummaryChatResolved({
         scope_type: activeScope.scope_type,
         scope_id: activeScope.scope_id,
         scope_label: activeScope.scope_label ?? null,
+        source_surface: sourceSurface, plan: tier, request_id: chatRequestId,
         auth_state: isGuest ? "guest" : "signed_in",
         status: "completed",
         session_id: result.session_id,
         message_count: Array.isArray(result.messages) ? result.messages.length : null,
       });
+      if (!isCurrentChat()) return;
+
+      const assistantMessage = Array.isArray(result.messages) && result.messages.length > 0
+        ? [...result.messages].reverse().find(message => message.role === "assistant")
+        : result.assistant_message;
+      if (assistantMessage) setChatMessages(prev => [...prev, assistantMessage]);
     } catch (error) {
       const status = (error as { status?: number } | null)?.status;
+      analyticsService.trackAiSummaryChatResolved({
+        scope_type: activeScope.scope_type,
+        scope_id: activeScope.scope_id,
+        scope_label: activeScope.scope_label ?? null,
+        source_surface: sourceSurface, plan: tier, request_id: chatRequestId,
+        auth_state: isGuest ? "guest" : "signed_in",
+        status: status === 401 || status === 403 ? "auth_required" : "error",
+        error_message: error instanceof Error ? error.message : String(error),
+      });
+      if (!isCurrentChat()) return;
+      failedChatScope.current = chatScopeKey;
       setChatMessages((prev) => prev.filter((message) => message.id !== userMessageId));
       setChatInputValue(question);
       setSummaryNotice(null);
       setSummaryNoticeTone("default");
       console.error("AI summary chat failed", error);
       toast.error("Deckly AI could not answer right now. Please try again.");
-      analyticsService.trackAiSummaryChatResolved({
-        scope_type: activeScope.scope_type,
-        scope_id: activeScope.scope_id,
-        scope_label: activeScope.scope_label ?? null,
-        auth_state: isGuest ? "guest" : "signed_in",
-        status: status === 401 || status === 403 ? "auth_required" : "error",
-        error_message: error instanceof Error ? error.message : String(error),
-      });
       if (status === 401 || status === 403) {
         analyticsService.trackAiSummaryAuthPrompt({
           scope_type: activeScope.scope_type,
           scope_id: activeScope.scope_id,
           scope_label: activeScope.scope_label ?? null,
+          source_surface: sourceSurface, plan: tier, request_id: chatRequestId,
           auth_state: isGuest ? "guest" : "signed_in",
           status: "chat_locked",
         });
         onRequireAuth();
       }
     } finally {
-      setIsChatLoading(false);
+      if (isCurrentChat()) setIsChatLoading(false);
     }
-  }, [activeScope, chatInputValue, isGuest, onRequireAuth, summaryResult]);
+  }, [activeScope, chatInputValue, isGuest, onRequireAuth, summaryResult, tier, sourceSurface]);
 
   const state: AiSummaryPanelState = {
     isOpen,

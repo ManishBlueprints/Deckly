@@ -7,6 +7,7 @@ import { TagChip } from "./TagChip";
 
 interface SavedLibraryItemRowProps {
   title: string;
+  onOpen?: () => void;
   href: string | null;
   creator: string;
   type: "Deck" | "Room";
@@ -22,6 +23,7 @@ interface SavedLibraryItemRowProps {
 
 export function SavedLibraryItemRow({
   title,
+  onOpen,
   href,
   creator,
   type,
@@ -53,6 +55,10 @@ export function SavedLibraryItemRow({
             {href ? (
               <Link
                 to={href}
+                onClick={onOpen}
+                onAuxClick={(event) => {
+                  if (event.button === 1) onOpen?.();
+                }}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="block truncate text-sm font-semibold text-ui-text transition-colors hover:text-ui-primary"

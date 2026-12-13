@@ -1,3 +1,6 @@
+import { WATERMARK_TEXT_REQUIRED } from "../utils/watermarkValidation";
+import { analyticsId } from "../utils/analyticsId";
+import { captureAccessSettings } from "../services/featureAnalytics";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useEffect } from "react";
 import type { QueryClient } from "@tanstack/react-query";
@@ -205,16 +208,14 @@ export function useManageDeckWorkflow({
     }: SubmitDeckParams) => {
       const normalizedWatermarkText = watermarkText.trim();
       if (watermarkEnabled && !normalizedWatermarkText) {
-        setError("Enter watermark text before saving with watermarking enabled.");
+        setError(WATERMARK_TEXT_REQUIRED);
         return;
       }
 
       setLoading(true);
       setError(null);
       setProgressPercent(0);
-      const analyticsOperationId = typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const analyticsOperationId = analyticsId();
       let analyticsWorkspaceId: string | undefined;
       let uploadedSourcePath: string | null = null;
       let uploadedSourceUrl: string | null = null;
@@ -391,8 +392,14 @@ export function useManageDeckWorkflow({
               expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
             })
             .eq("id", editId);
-          if (dbError) throw dbError;
+          if (dbError) {
+            captureAccessSettings("failed", { require_email: requireEmail, require_password: requirePassword, allow_download: allowDownload, expires_at: expiresAt || null }, { source_surface: "document_editor", workspace_id: userId, deck_id: editId || undefined, file_type: finalFileType, is_edit: Boolean(editId) });
+            throw dbError;
+          }
           uploadedAssetsCommitted = true;
+        captureAccessSettings("saved", { require_email: requireEmail, require_password: requirePassword, allow_download: allowDownload, expires_at: expiresAt || null }, {
+          source_surface: "document_editor", workspace_id: userId, deck_id: editId, file_type: finalFileType, is_edit: Boolean(editId),
+        });
 
           const shouldCleanupDisabledWatermark = !watermarkEnabled && existingDeck?.watermark_enabled;
           if (shouldCleanupDisabledWatermark) {
@@ -440,9 +447,17 @@ export function useManageDeckWorkflow({
             },
           );
 
-          if (deckCreateError) throw deckCreateError;
+          if (deckCreateError) {
+            captureAccessSettings("failed", { require_email: requireEmail, require_password: requirePassword, allow_download: allowDownload, expires_at: expiresAt || null }, { source_surface: "document_editor", workspace_id: userId, deck_id: editId || undefined, file_type: finalFileType, is_edit: Boolean(editId) });
+            throw deckCreateError;
+          }
           uploadedAssetsCommitted = true;
           savedDeckId = deckRecord?.id ?? null;
+          if (savedDeckId) {
+        captureAccessSettings("saved", { require_email: requireEmail, require_password: requirePassword, allow_download: allowDownload, expires_at: expiresAt || null }, {
+          source_surface: "document_editor", workspace_id: userId, deck_id: savedDeckId, file_type: finalFileType, is_edit: Boolean(editId),
+        });
+          }
 
           if (returnToRoom && deckRecord) {
             setProgress("Linking to Data Room...");

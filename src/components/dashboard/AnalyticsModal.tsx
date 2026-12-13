@@ -1,3 +1,5 @@
+import { useProductMilestone } from "../../hooks/useProductMilestone";
+import { productAnalytics } from "../../services/productAnalytics";
 import { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
 import {
@@ -32,6 +34,8 @@ function AnalyticsModal({ deck, onClose }: AnalyticsModalProps) {
   const userId = session?.user?.id;
   const pageAnalytics = useTierFeatureAccess(profile?.tier, "page_analytics", Boolean(profile));
   const canUsePageAnalytics = pageAnalytics.access.state === "available";
+  const [loadedDeckId, setLoadedDeckId] = useState<string | null>(null);
+  const [failedDeckId, setFailedDeckId] = useState<string | null>(null);
   const [stats, setStats] = useState<DeckPageStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<"timeout" | "failed" | null>(null);
@@ -39,6 +43,10 @@ function AnalyticsModal({ deck, onClose }: AnalyticsModalProps) {
     "views",
   );
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const analyticsContext = { source_surface: "creator_analytics" as const, workspace_id: userId, deck_id: deck.id, file_type: deck.file_type, plan: profile?.tier };
+  useProductMilestone("creator_analytics_viewed", deck.id, Boolean(userId), analyticsContext);
+  useProductMilestone("creator_analytics_loaded", deck.id, loadedDeckId === deck.id, analyticsContext);
+  useProductMilestone("creator_analytics_failed", deck.id, Boolean(error) && failedDeckId === deck.id, { ...analyticsContext, failure_code: error ?? "analytics_load_failed" });
   const tierLabel = pageAnalytics.data?.tiers.find((entry) => entry.tier === profile?.tier)?.label
     ?? TIER_CONFIG[profile?.tier ?? "FREE"].planLabel;
 
@@ -59,6 +67,7 @@ function AnalyticsModal({ deck, onClose }: AnalyticsModalProps) {
       timeoutId = setTimeout(() => {
         if (mounted) {
           setLoading(false);
+          setFailedDeckId(deck.id);
           setError("timeout");
           console.warn("Analytics fetch timed out (15s)");
         }
@@ -71,12 +80,13 @@ function AnalyticsModal({ deck, onClose }: AnalyticsModalProps) {
           userId
         );
         if (mounted) {
+          setLoadedDeckId(deck.id);
           setStats(pageStats || []);
           setError(null);
         }
       } catch (err) {
         console.error("Failed to fetch stats:", err);
-        if (mounted) setError("failed");
+        if (mounted) { setFailedDeckId(deck.id); setError("failed"); }
       } finally {
         if (mounted) {
           setLoading(false);
@@ -241,7 +251,7 @@ function AnalyticsModal({ deck, onClose }: AnalyticsModalProps) {
                   </h4>
                   <Tabs
                     value={activeTab}
-                    onValueChange={(v) => setActiveTab(v as "views" | "time" | "retention")}
+                    onValueChange={(v) => { productAnalytics.capture("creator_analytics_tab_selected", { ...analyticsContext, tab: v }); setActiveTab(v as "views" | "time" | "retention"); }}
                   >
                     <TabsList className="h-auto gap-1 rounded-lg bg-ui-surface p-1">
                       {(["views", "time", "retention"] as const).map((tab) => (

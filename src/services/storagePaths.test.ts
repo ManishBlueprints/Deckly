@@ -27,6 +27,12 @@ describe("storagePaths", () => {
     expect(isStorageKey("https://example.com/file.pdf")).toBe(false);
   });
 
+  it("matches the legacy bucket in the URL path", () => {
+    expect(extractStoragePath("https://example.com/storage/v1/object/public/DECKS/a.pdf", "decks")).toBe("a.pdf");
+    expect(extractStoragePath("https://example.com/storage/v1/object/public/assets/a.pdf", "decks")).toBeNull();
+    expect(extractStoragePath("https://example.com/?q=/storage/v1/object/public/decks/a.pdf", "decks")).toBeNull();
+  });
+
   it("extracts keys from configured public asset base urls", () => {
     expect(
       extractStoragePath("https://assets.example.com/user-1/branding/logo.webp", "assets", {

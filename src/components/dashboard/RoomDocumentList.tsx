@@ -1,3 +1,4 @@
+import { rowAction } from "../ui/button-variants";
 import {
   GripVertical,
   FileText,
@@ -19,15 +20,6 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { cn } from "../../lib/utils";
-
-const ROOM_DOCUMENT_ACTION_CLASS =
-  "flex size-8 shrink-0 items-center justify-center rounded-[4px] border transition-colors active:scale-95";
-
-const ROOM_DOCUMENT_TAG_ACTION_CLASS =
-  "border-ui-chart-3/25 bg-ui-chart-3/10 text-ui-chart-3 hover:border-ui-chart-3/40 hover:bg-ui-chart-3/15 hover:text-ui-chart-3";
-
-const ROOM_DOCUMENT_FOLDER_ACTION_CLASS =
-  "border-ui-info/25 bg-ui-info/10 text-ui-info hover:border-ui-info/40 hover:bg-ui-info/15 hover:text-ui-info";
 
 interface RoomDocumentListProps {
   documents: DataRoomDocument[];
@@ -209,10 +201,7 @@ export function RoomDocumentList({
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <button
-                        className={cn(
-                          ROOM_DOCUMENT_ACTION_CLASS,
-                          ROOM_DOCUMENT_TAG_ACTION_CLASS,
-                        )}
+                        className={rowAction()}
                         title={currentTagIds.length > 0 ? `${currentTagIds.length} tag(s) applied` : "Manage tags"}
                         aria-label={currentTagIds.length > 0 ? `Manage tags, ${currentTagIds.length} applied` : "Manage tags"}
                       >
@@ -308,10 +297,7 @@ export function RoomDocumentList({
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <button
-                        className={cn(
-                          ROOM_DOCUMENT_ACTION_CLASS,
-                          ROOM_DOCUMENT_FOLDER_ACTION_CLASS,
-                        )}
+                        className={rowAction()}
                         title="Move to folder"
                         aria-label="Move to folder"
                       >
@@ -351,7 +337,7 @@ export function RoomDocumentList({
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
-                      className="flex h-8 w-8 items-center justify-center rounded-md border border-ui-border bg-ui-elevated text-ui-muted transition-colors hover:border-ui-primary/30 hover:text-ui-text"
+                      className={rowAction()}
                       title="Document actions"
                     >
                       <MoreVertical size={14} />

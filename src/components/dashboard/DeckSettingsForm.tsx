@@ -1,3 +1,4 @@
+import { WATERMARK_TEXT_REQUIRED, clearWatermarkTextError } from "../../utils/watermarkValidation";
 import React, { useState, useRef, useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
@@ -21,6 +22,7 @@ import { WatermarkSettingsSection } from "./form-sections/WatermarkSettingsSecti
 import { DangerZoneSection } from "./form-sections/DangerZoneSection";
 import { Button } from "../ui/button";
 import { AlertCircle, Save } from "lucide-react";
+import { upgradeSourceForFeature } from "../../services/upgradeAttribution";
 import { TierUpsellModal } from "./TierUpsellModal";
 import { useTierFeatureAccess } from "../../hooks/useTierEntitlements";
 import { TIER_CONFIG, type Tier } from "../../constants/tiers";
@@ -135,7 +137,7 @@ export function DeckSettingsForm({
   const handleSave = async () => {
     const normalizedWatermarkText = watermarkText.trim();
     if (watermarkEnabled && !normalizedWatermarkText) {
-      setError("Enter watermark text before saving with watermarking enabled.");
+      setError(WATERMARK_TEXT_REQUIRED);
       return;
     }
 
@@ -364,6 +366,7 @@ export function DeckSettingsForm({
       />
 
       <AccessProtectionSection
+              analyticsContext={{ source_surface: "document_editor", workspace_id: deck.user_id, plan: profile?.tier, deck_id: deck.id, file_type: deck.file_type || "pdf", is_edit: true }}
         requireEmail={requireEmail}
         setRequireEmail={setRequireEmail}
         expiryEnabled={expiryEnabled}
@@ -374,11 +377,13 @@ export function DeckSettingsForm({
         setRequirePassword={setRequirePassword}
         allowDownload={allowDownload}
         setAllowDownload={setAllowDownload}
+        accessUpgradeTier={accessControls.upgradeTier}
         canUseAccessControls={accessControls.access.state === "available"}
         accessControlsLoading={accessControls.isLoading}
         onAccessUpsell={() =>
           openUpsell("Email capture, password protection, and expiry")
         }
+        downloadUpgradeTier={downloadControls.upgradeTier}
         canUseDownloadControls={downloadControls.access.state === "available"}
         downloadControlsLoading={downloadControls.isLoading}
         onDownloadUpsell={() => openUpsell("Download controls")}
@@ -386,14 +391,23 @@ export function DeckSettingsForm({
         setViewPassword={setViewPassword}
       >
         <WatermarkSettingsSection
+          analyticsContext={{ source_surface: "document_editor", workspace_id: deck.user_id, plan: profile?.tier, deck_id: deck.id, file_type: deck.file_type || "pdf", is_edit: true }}
           embedded
           enabled={watermarkEnabled}
           text={watermarkText}
           status={watermarkStatus}
           isPdf={newFile ? newFile.type === "application/pdf" : (!deck.file_type || deck.file_type === "pdf")}
-          canUseWatermarking={watermarkControls.isLoading || watermarkControls.access.state === "available"}
-          onEnabledChange={setWatermarkEnabled}
-          onTextChange={setWatermarkText}
+          watermarkUpgradeTier={watermarkControls.upgradeTier}
+          controlsLoading={watermarkControls.isPending}
+          canUseWatermarking={watermarkControls.access.state === "available"}
+          onEnabledChange={(next) => {
+            setWatermarkEnabled(next);
+            if (!next) setError(clearWatermarkTextError);
+          }}
+          onTextChange={(next) => {
+            setWatermarkText(next);
+            if (next.trim()) setError(clearWatermarkTextError);
+          }}
           onUpsell={() => openUpsell("Deck watermarking")}
           onRetry={async () => {
             setError(null);
@@ -464,6 +478,8 @@ export function DeckSettingsForm({
         isOpen={showUpsell}
         onClose={() => setShowUpsell(false)}
         featureName={upsellFeature}
+        upgradeSource={upgradeSourceForFeature(upsellFeature)}
+        documentContext={{ deck_id: deck.id, file_type: deck.file_type || "pdf", is_edit: true }}
       />
 
       {/* Progress Notification */}

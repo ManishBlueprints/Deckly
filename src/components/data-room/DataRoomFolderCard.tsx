@@ -1,3 +1,4 @@
+import { rowAction } from "../ui/button-variants";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Edit2, Folder, Tag, Trash2 } from "lucide-react";
 import { motion } from "framer-motion";
@@ -179,7 +180,7 @@ export const DataRoomFolderCard = memo(function DataRoomFolderCard({
                 type="button"
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Edit folder tags"
-                className="p-2 rounded-md bg-surface-low hover:bg-surface-high text-muted-foreground hover:text-foreground transition-colors"
+                className={rowAction()}
               >
                 <Tag size={14} />
               </button>
@@ -286,7 +287,7 @@ export const DataRoomFolderCard = memo(function DataRoomFolderCard({
             onEdit?.(folder);
           }}
           aria-label="Edit folder"
-          className="p-2 rounded-md bg-surface-low hover:bg-surface-high text-muted-foreground hover:text-foreground transition-colors"
+          className={rowAction()}
         >
           <Edit2 size={14} />
         </button>
@@ -297,7 +298,7 @@ export const DataRoomFolderCard = memo(function DataRoomFolderCard({
             onDelete?.(folder);
           }}
           aria-label="Delete folder"
-          className="p-2 rounded-md bg-surface-low hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+          className={rowAction({ tone: "danger" })}
         >
           <Trash2 size={14} />
         </button>

@@ -1,3 +1,4 @@
+import { trackLibraryOperation } from "./libraryAnalytics";
 import { supabase } from "./supabase.ts";
 import { getRequiredSessionUserId, getSessionUserId } from "./authSession.ts";
 import { withRetry } from "../utils/resilience.ts";
@@ -22,9 +23,10 @@ export const noteService = {
     return data?.content || "";
   },
 
-  async saveNote(deckId: string, content: string): Promise<void> {
-    return withRetry(async () => {
+  async saveNote(deckId: string, content: string, expectedUserId?: string): Promise<void> {
+    return trackLibraryOperation("note_save", { source_surface: "saved_library", deck_id: deckId, item_type: "deck" }, () => withRetry(async () => {
       const userId = await getRequiredSessionUserId();
+      if (expectedUserId && userId !== expectedUserId) throw new Error("Active account changed");
       const noteContent = content.slice(0, 1000);
 
       const { error } = await supabase
@@ -37,6 +39,6 @@ export const noteService = {
         }, { onConflict: "user_id, deck_id" });
 
       if (error) throw error;
-    });
+    }));
   }
 };

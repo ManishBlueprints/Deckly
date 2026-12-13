@@ -13,6 +13,8 @@ type TableChain = {
   neq: ReturnType<typeof vi.fn>;
   in: ReturnType<typeof vi.fn>;
   order: ReturnType<typeof vi.fn>;
+  limit: ReturnType<typeof vi.fn>;
+  or: ReturnType<typeof vi.fn>;
   maybeSingle: ReturnType<typeof vi.fn>;
   single: ReturnType<typeof vi.fn>;
   then: PromiseLike<MockResponse>["then"];
@@ -62,6 +64,8 @@ const mocks = vi.hoisted(() => {
       neq: vi.fn(() => chain),
       in: vi.fn(() => chain),
       order: vi.fn(() => chain),
+      limit: vi.fn(() => chain),
+      or: vi.fn(() => chain),
       maybeSingle: vi.fn(async () => consumeResponse(`${table}.${mode}.maybeSingle`)),
       single: vi.fn(async () => consumeResponse(`${table}.${mode}.single`)),
       then: ((resolve, reject) =>
@@ -351,9 +355,34 @@ describe("deckService.getDecksWithAnalytics", () => {
     vi.clearAllMocks();
   });
 
-  it("hydrates deck link counts without overwriting analytics fields", async () => {
+  it("continues past a full page and hydrates only the IDs in each batch", async () => {
+    const rows = Array.from({ length: 251 }, (_, i) => ({
+      id: String(251 - i), created_at: "2026-05-14T00:00:00.000Z",
+    }));
     mocks.queueResponse("decks.select", [
-      {
+      { data: rows.slice(0, 250) }, { data: rows.slice(250) },
+    ]);
+    const decks = await deckService.getDecksWithAnalytics("user-1");
+    expect(decks.map(deck => deck.id)).toEqual(rows.map(row => row.id));
+    expect(mocks.mockSupabase.from).toHaveBeenCalledTimes(2);
+    const [firstPage, secondPage] = mocks.mockSupabase.from.mock.results.map(result => result.value as TableChain);
+    for (const page of [firstPage, secondPage]) {
+      expect(page.order.mock.calls).toEqual([
+        ["created_at", { ascending: false }],
+        ["id", { ascending: false }],
+      ]);
+    }
+    const { created_at, id } = rows[249];
+    expect(firstPage.or).not.toHaveBeenCalled();
+    expect(secondPage.or.mock.calls).toEqual([
+      [`created_at.lt.${created_at},and(created_at.eq.${created_at},id.lt.${id})`],
+    ]);
+    expect(mocks.mockSupabase.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.mockSupabase.rpc).toHaveBeenLastCalledWith("get_deck_list_analytics", { p_deck_ids: ["1"] });
+  });
+
+  it("hydrates deck link counts without overwriting analytics fields", async () => {
+    mocks.queueResponse("decks.select", {
         data: [
           {
             id: "deck-1",
@@ -369,35 +398,18 @@ describe("deckService.getDecksWithAnalytics", () => {
           },
         ],
         error: null,
-      },
-      {
-        data: [
-          {
-            id: "deck-1",
-            deck_tags: [{ global_tags: { id: "tag-1", name: "Investor", color: "blue", deleted_at: null } }],
-          },
-        ],
-        error: null,
-      },
-    ]);
-    mocks.queueResponse("deck_stats.select", {
+      });
+    mocks.queueResponse("rpc.get_deck_list_analytics", {
       data: [
-        { deck_id: "deck-1", updated_at: "2026-05-15T00:00:00.000Z", total_time_seconds: 90 },
-      ],
-      error: null,
-    });
-    mocks.queueResponse("investor_library.select", {
-      data: [
-        { deck_id: "deck-1" },
-        { deck_id: "deck-1" },
-      ],
-      error: null,
-    });
-    mocks.queueResponse("deck_links.select", {
-      data: [
-        { deck_id: "deck-1", is_enabled: true },
-        { deck_id: "deck-1", is_enabled: false },
-        { deck_id: "deck-1", is_enabled: true },
+        {
+          deck_id: "deck-1",
+          save_count: 2,
+          active_link_count: 2,
+          total_link_count: 3,
+          last_viewed_at: "2026-05-15T00:00:00.000Z",
+          total_time_seconds: 90,
+          tags: [{ id: "tag-1", name: "Investor", color: "blue", deleted_at: null }],
+        },
       ],
       error: null,
     });

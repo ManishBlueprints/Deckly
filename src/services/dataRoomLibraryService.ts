@@ -1,3 +1,4 @@
+import { trackLibraryOperation } from "./libraryAnalytics";
 import { supabase } from "./supabase.ts";
 import { getDeckSession } from "./deckService.shared.ts";
 import { withRetry } from "../utils/resilience.ts";
@@ -55,47 +56,49 @@ export const dataRoomLibraryService = {
     roomSnapshot?: DataRoom,
     ownerHandle?: string,
   ): Promise<void> {
-    const session = await getDeckSession();
-    if (!session) throw new Error("Not authenticated");
+    return trackLibraryOperation("library_save", { source_surface: "saved_library", room_id: dataRoomId, item_type: "room" }, async () => {
+      const session = await getDeckSession();
+      if (!session) throw new Error("Not authenticated");
 
-    const room = roomSnapshot
-      ? roomSnapshot
-      : await (async () => {
-          const { data, error } = await supabase
-            .from("data_rooms")
-            .select("*")
-            .eq("id", dataRoomId)
-            .maybeSingle();
+      const room = roomSnapshot
+        ? roomSnapshot
+        : await (async () => {
+            const { data, error } = await supabase
+              .from("data_rooms")
+              .select("*")
+              .eq("id", dataRoomId)
+              .maybeSingle();
 
-          if (error) throw error;
-          if (!data) throw new Error("Room not found");
-          return data as DataRoom;
-        })();
+            if (error) throw error;
+            if (!data) throw new Error("Room not found");
+            return data as DataRoom;
+          })();
 
-    let resolvedHandle = ownerHandle?.trim() || null;
-    if (!resolvedHandle) {
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("handle")
-        .eq("id", room.user_id)
-        .maybeSingle();
+      let resolvedHandle = ownerHandle?.trim() || null;
+      if (!resolvedHandle) {
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("handle")
+          .eq("id", room.user_id)
+          .maybeSingle();
 
-      if (profileError) throw profileError;
-      resolvedHandle = normalizeSavedRoomHandle(profile?.handle);
-    }
+        if (profileError) throw profileError;
+        resolvedHandle = normalizeSavedRoomHandle(profile?.handle);
+      }
 
-    const payload = {
-      user_id: session.user.id,
-      ...buildRoomSnapshot(room, normalizeSavedRoomHandle(resolvedHandle)),
-      last_viewed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
+      const payload = {
+        user_id: session.user.id,
+        ...buildRoomSnapshot(room, normalizeSavedRoomHandle(resolvedHandle)),
+        last_viewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
 
-    const { error } = await supabase.from("saved_data_rooms").upsert(payload, {
-      onConflict: "user_id,data_room_id",
+      const { error } = await supabase.from("saved_data_rooms").upsert(payload, {
+        onConflict: "user_id,data_room_id",
+      });
+
+      if (error) throw error;
     });
-
-    if (error) throw error;
   },
 
   async removeFromLibrary(dataRoomId: string): Promise<void> {

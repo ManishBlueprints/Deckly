@@ -158,6 +158,17 @@ describe("aiRetrievalQueryService", () => {
     expect(budgeted.dropped_chunk_ids).toContain("chunk-third");
   });
 
+  it.each([[2, "A"], [3, "A😀"]] as const)(
+    "preserves complete surrogate pairs with a budget of %i code units",
+    (max_characters, snippet_text) => {
+      const ranked = rankAiRetrievalCandidates([createChunk({ chunk_text: "A😀B" })], "A");
+      const result = selectBudgetedAiRetrievalSnippets(ranked.ranked_chunks, { max_results: 1, max_characters });
+
+      expect(result.snippets[0]).toMatchObject({ snippet_text, truncated: true });
+      expect(result.used_characters).toBe(snippet_text.length);
+    },
+  );
+
   it("uses a provided content hash and returns retrieval metadata for later orchestration", async () => {
     const getLatestContentHash = vi.fn(async () => "unexpected");
     const service = createAiRetrievalQueryService({

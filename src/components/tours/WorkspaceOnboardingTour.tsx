@@ -77,5 +77,5 @@ export const WorkspaceOnboardingTour: React.FC = () => {
 
   if (!run) return null;
 
-  return <JoyrideWrapper steps={steps} run={run} onEvent={handleEvent} />;
+  return <JoyrideWrapper tourId="WorkspaceOnboardingTour" steps={steps} run={run} onEvent={handleEvent} />;
 };

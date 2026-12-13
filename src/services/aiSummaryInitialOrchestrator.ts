@@ -8,11 +8,12 @@ import {
   AI_SUMMARY_MODEL_IDENTIFIER,
   AI_SUMMARY_MODEL_VERSION,
 } from "./aiConfig.ts";
-import type {
-  AiNoContentReason,
-  AiScopeReference,
-  AiScopeResolution,
-  AiScopeType,
+import {
+  AI_SUMMARY_IMAGE_BATCH_SIZE,
+  type AiNoContentReason,
+  type AiScopeReference,
+  type AiScopeResolution,
+  type AiScopeType,
 } from "./aiScopeResolutionBuilder.ts";
 import type {
   AiSummaryCacheKey,
@@ -20,6 +21,7 @@ import type {
   AiSummaryCacheState,
   AiSummaryCacheWriteInput,
 } from "./aiSummaryCacheCore.ts";
+import { mapWithConcurrency } from "../utils/concurrency.ts";
 
 export { AI_SUMMARY_MODEL_IDENTIFIER, AI_SUMMARY_MODEL_VERSION } from "./aiConfig.ts";
 export const AI_SUMMARY_RECURSIVE_SOURCE_THRESHOLD = 4;
@@ -60,6 +62,8 @@ export interface AiSummaryGenerateInput {
   source_index?: number;
   total_sources?: number;
   pages?: Array<{ page_number: number; image_url?: string }>;
+  signal?: AbortSignal;
+  scan_batch?: boolean;
 }
 
 export interface AiSummaryInitialRequest extends AiScopeReference {
@@ -135,6 +139,76 @@ export interface AiSummaryInitialOrchestratorDependencies {
 
 const normalizeSummaryText = (value: string): string => value.trim();
 
+const getScannedPdf = (resolution: AiScopeResolution) => {
+  const source = resolution.included_sources[0];
+  return resolution.scope_type === "deck" && source?.file_type === "pdf" &&
+    !source.normalized_text && source.pages?.length ? source : undefined;
+};
+
+const formatPageRange = (start: number, end: number) =>
+  start === end ? String(start) : `${start}–${end}`;
+
+async function summarizeScannedPdf(
+  resolution: AiScopeResolution,
+  source: NonNullable<ReturnType<typeof getScannedPdf>>,
+  generateSummary: AiSummaryInitialOrchestratorDependencies["generateSummary"],
+) {
+  const byNumber = new Map(source.pages!.filter(page => Number.isSafeInteger(page.page_number) && page.page_number > 0)
+    .map(page => [page.page_number, page]));
+  const pages = [...byNumber.values()].sort((a, b) => a.page_number - b.page_number);
+  const batches = Array.from({ length: Math.ceil(pages.length / AI_SUMMARY_IMAGE_BATCH_SIZE) }, (_, index) =>
+    pages.slice(index * AI_SUMMARY_IMAGE_BATCH_SIZE, (index + 1) * AI_SUMMARY_IMAGE_BATCH_SIZE));
+  // Leave time for synthesis and the cache write before the Edge request expires.
+  const imageDeadline = AbortSignal.timeout(95_000);
+  const outcomes = await mapWithConcurrency(batches, 3, async (batch, _index, signal) => {
+    try {
+      const batchSignal = AbortSignal.any([signal, imageDeadline]);
+      batchSignal.throwIfAborted();
+      const result = await generateSummary({
+        mode: "source",
+        scope: resolution,
+        content: "",
+        source_title: source.title,
+        pages: batch,
+        scan_batch: true,
+        signal: batchSignal,
+      });
+      const text = normalizeSummaryText(result.summary_text);
+      if (!text) throw new Error("The scanned PDF batch returned no summary.");
+      return { pages: batch, text };
+    } catch (error) {
+      return { pages: batch, error };
+    }
+  });
+  const notes = outcomes.flatMap(outcome => "text" in outcome && outcome.text
+    ? [{ pages: outcome.pages.map(page => page.page_number), text: outcome.text }]
+    : []);
+  if (!notes.length) {
+    const failure = outcomes.find(outcome => "error" in outcome);
+    throw failure?.error ?? new Error("No scanned PDF pages could be summarized.");
+  }
+
+  const covered = notes.flatMap(note => note.pages);
+  const totalPages = Math.max(source.scan_page_count ?? 0, pages.at(-1)?.page_number ?? 0);
+  const missing: string[] = [];
+  let next = 1;
+  for (const page of covered) {
+    if (page > next) missing.push(formatPageRange(next, page - 1));
+    next = page + 1;
+  }
+  if (next <= totalPages) missing.push(formatPageRange(next, totalPages));
+
+  const summary = await generateSummary({
+    mode: "aggregate",
+    scope: resolution,
+    source_title: source.title,
+    content: notes.map(note => `Pages ${note.pages.join(", ")}:\n${note.text}`).join("\n\n"),
+    total_sources: notes.length,
+    signal: AbortSignal.timeout(30_000),
+  });
+  return { summary, notes, missing };
+}
+
 const computeSyntheticNoContentHash = async (
   resolution: AiScopeResolution,
 ): Promise<string> => {
@@ -172,6 +246,7 @@ const getEffectiveContentHash = async (
 export const selectAiSummaryStrategy = (
   resolution: AiScopeResolution,
 ): AiSummaryStrategy => {
+  if (getScannedPdf(resolution)) return "recursive";
   const totalCharacters = resolution.included_sources.reduce(
     (sum, source) => sum + source.text_length,
     0,
@@ -242,7 +317,7 @@ const buildResult = (args: {
     content_hash: args.contentHash,
   },
   freshness: args.freshness,
-  partial_data: args.resolution.metadata.partial_data,
+  partial_data: args.resolution.metadata.partial_data || args.summaryMetadata.partial_data === true,
   no_content: args.resolution.metadata.no_content,
   no_content_reason: args.resolution.metadata.no_content_reason,
   metadata: {
@@ -256,7 +331,7 @@ const buildResult = (args: {
   cache: {
     state: args.cacheState.state,
     hit: args.cacheState.state !== "miss" && args.cacheState.state !== "stale",
-    cached_reopen: args.cacheState.cached_reopen,
+    cached_reopen: args.freshness.state === "cached" && args.cacheState.cached_reopen,
     should_regenerate: args.cacheState.should_regenerate,
   },
   usage: args.usage,
@@ -449,7 +524,7 @@ export const createAiSummaryInitialOrchestrator = (
             (updatedCacheLookup.summary_metadata.strategy as AiSummaryStrategy | null | undefined) ?? null,
           summaryMetadata: updatedCacheLookup.summary_metadata,
           usage: {
-            quota: quotaDecision,
+            quota: buildQuotaDecision(request.actor, usageCount, now, true),
             usage_count: usageCount,
           },
           freshness: {
@@ -483,8 +558,13 @@ export const createAiSummaryInitialOrchestrator = (
     try {
       let providerResult: AiSummaryProviderResult;
       let recursiveSourceSummaries: string[] | undefined;
+      let scan: Awaited<ReturnType<typeof summarizeScannedPdf>> | undefined;
+      const scannedPdf = getScannedPdf(resolution);
 
-      if (strategy === "one_shot") {
+      if (scannedPdf) {
+        scan = await summarizeScannedPdf(resolution, scannedPdf, dependencies.generateSummary);
+        providerResult = scan.summary;
+      } else if (strategy === "one_shot") {
         const sortedSources = [...resolution.included_sources].sort((left, right) => {
           if (left.deck_id !== right.deck_id) return left.deck_id.localeCompare(right.deck_id);
           return left.source_id.localeCompare(right.source_id);
@@ -498,23 +578,24 @@ export const createAiSummaryInitialOrchestrator = (
           pages: sortedSources.flatMap(s => s.pages || []),
         });
       } else {
-        recursiveSourceSummaries = [];
+        recursiveSourceSummaries = await mapWithConcurrency(
+          resolution.included_sources,
+          3,
+          async (source, index, signal) => {
+            const sourceResult = await dependencies.generateSummary({
+              mode: "source",
+              scope: resolution,
+              content: source.normalized_text,
+              source_title: source.title,
+              source_index: index + 1,
+              total_sources: resolution.included_sources.length,
+              pages: source.pages,
+              signal,
+            });
 
-        for (const [index, source] of resolution.included_sources.entries()) {
-          const sourceResult = await dependencies.generateSummary({
-            mode: "source",
-            scope: resolution,
-            content: source.normalized_text,
-            source_title: source.title,
-            source_index: index + 1,
-            total_sources: resolution.included_sources.length,
-            pages: source.pages,
-          });
-
-          recursiveSourceSummaries.push(
-            `Source ${index + 1}: ${source.title}\n${normalizeSummaryText(sourceResult.summary_text)}`,
-          );
-        }
+            return `Source ${index + 1}: ${source.title}\n${normalizeSummaryText(sourceResult.summary_text)}`;
+          },
+        );
 
         providerResult = await dependencies.generateSummary({
           mode: "aggregate",
@@ -536,15 +617,27 @@ export const createAiSummaryInitialOrchestrator = (
         provider_usage: providerResult.usage,
         recursive_source_summaries: recursiveSourceSummaries,
       });
+      if (scan) {
+        summaryMetadata.scan_batches = scan.notes;
+        summaryMetadata.scan_missing_pages = scan.missing;
+        if (scan.missing.length) summaryMetadata.partial_data = true;
+      }
 
+      const generatedBy = request.actor.type === "signed_in" && quotaDecision.chargeable
+        ? request.actor.user_id
+        : null;
       const readyCache = await dependencies.writeCache({
         ...cacheKey,
         status: "ready",
         summary_text: summaryText,
         summary_metadata: summaryMetadata,
+        ...(generatedBy && {
+          generated_by: generatedBy,
+          generated_at: request.now ?? new Date(),
+        }),
         now,
       });
-      const usageRecorded = await recordChargeableUsage();
+      const usageRecorded = Boolean(generatedBy) || await recordChargeableUsage();
 
       return buildResult({
         status: "completed",

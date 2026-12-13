@@ -1,3 +1,4 @@
+import { productAnalytics } from "../services/productAnalytics";
 import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deckService } from "../services/deckService";
@@ -100,6 +101,7 @@ export function useLibrary(userId: string | undefined) {
       const currentDecks =
         qc.getQueryData<SavedDeckOrganized[]>(KEYS.decks(userId)) ?? [];
       const movedDeck = currentDecks.find((d) => d.library_id === libraryId);
+      productAnalytics.capture("library_item_organized", { source_surface: "saved_library", workspace_id: userId, deck_id: movedDeck?.deck_id, item_type: "deck", organization_type: "folder" });
       const oldFolderId = movedDeck?.folder_id ?? null;
 
       // 1. Update deck's folder_id in the decks cache
@@ -139,6 +141,8 @@ export function useLibrary(userId: string | undefined) {
     ) => organizerService.updateDeckTags(libraryId, tagIds),
     onSuccess: (_data, { libraryId, tagIds }) => {
       if (!userId) return;
+      const targetDeck = qc.getQueryData<SavedDeckOrganized[]>(KEYS.decks(userId))?.find((d) => d.library_id === libraryId);
+      productAnalytics.capture("library_item_organized", { source_surface: "saved_library", workspace_id: userId, deck_id: targetDeck?.deck_id, item_type: "deck", organization_type: "tags" });
       const cachedTags = qc.getQueryData<LibraryTag[]>(KEYS.tags(userId));
       if (!cachedTags) return;
 

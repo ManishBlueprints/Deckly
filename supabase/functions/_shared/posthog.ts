@@ -16,6 +16,7 @@ export async function capturePostHogEvent(
 
   const response = await fetch(`${host}/i/v0/e/`, {
     method: "POST",
+    signal: AbortSignal.timeout(1500),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       api_key: apiKey,
@@ -27,7 +28,31 @@ export async function capturePostHogEvent(
     }),
   });
 
+  await response.body?.cancel();
   if (!response.ok) {
     throw new Error(`PostHog ingestion failed with status ${response.status}`);
   }
+}
+
+export async function captureOfficeAccessSettings(
+  job: { id: string; user_id: string; deck_id: string },
+  settings: { require_email: boolean | null; require_password: boolean | null; expires_at: string | null; allow_download: boolean | null },
+): Promise<void> {
+  const controls = Object.entries({
+    email: Boolean(settings.require_email),
+    password: Boolean(settings.require_password),
+    expiry: Boolean(settings.expires_at),
+    downloads: Boolean(settings.allow_download),
+  });
+  const outcomes = await Promise.allSettled(controls.map(([control, enabled]) =>
+    capturePostHogEvent("access_settings_saved", job.user_id, {
+      workspace_id: job.user_id, source_surface: "document_editor", deck_id: job.deck_id,
+      file_type: "office", control, enabled, "$insert_id": `access-job:${job.id}:${control}:saved`,
+    })
+  ));
+  outcomes.forEach((outcome, index) => {
+    if (outcome.status === "rejected") {
+      console.error("PostHog access settings capture failed", { jobId: job.id, control: controls[index][0] });
+    }
+  });
 }
