@@ -36,6 +36,23 @@ describe("product analytics integration contracts", () => {
     expect(asyncReconciler).toContain('capturePostHogEvent("deck_link_created"');
   });
 
+  it("emits watermark readiness only after confirmed publication", () => {
+    const captureIndex = asyncReconciler.indexOf('captureWatermarkOutcome(claimed, "ready")');
+    expect(captureIndex).toBeGreaterThan(asyncReconciler.indexOf('admin.rpc("publish_watermark_processing_job"'));
+    expect(captureIndex).toBeGreaterThan(asyncReconciler.lastIndexOf('if (!data) throw new PublishingLeaseLostError();'));
+    expect(asyncReconciler).toContain('if (!transitioned) return;');
+    expect(asyncReconciler).toContain('if (transitioned) await captureWatermarkOutcome(job, "failed", "deadline_exceeded")');
+  });
+
+  it("covers webhook and dispatch failures only after a confirmed transition", () => {
+    for (const file of ["cloudconvert-webhook", "dispatch-document-processing"]) {
+      const source = readFileSync(path.join(repoRoot, `supabase/functions/${file}/index.ts`), "utf8");
+      expect(source).toContain("data: transitioned");
+      expect(source).toContain('captureWatermarkOutcome(job, "failed",');
+      expect(source).toContain('.in("status",');
+    }
+  });
+
   it("keeps server analytics optional and idempotent", () => {
     expect(serverCapture).toContain('Deno.env.get("POSTHOG_PROJECT_API_KEY")');
     expect(serverCapture).toContain("if (!apiKey) return;");

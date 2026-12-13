@@ -63,6 +63,7 @@ function DataRoomViewer() {
   const { data: isSaved = false } = useIsDataRoomSaved(room?.id, session?.user?.id);
   const saveToLibraryMutation = useSaveDataRoomToLibraryMutation(session?.user?.id);
   const aiSummary = useAiSummaryPanel({
+    sourceSurface: "room_viewer",
     onRequireAuth: () => {
       setAuthModalMessage("Sign in to keep chatting with the AI summary.");
       setShowAuthModal(true);
@@ -277,6 +278,7 @@ function DataRoomViewer() {
 
   const handleSave = useCallback(async () => {
     if (!room) return;
+    if (!isSaved) productAnalytics.capture("library_save_clicked", { source_surface: "room_viewer", room_id: room.id, item_type: "room" });
 
     if (!session) {
       localStorage.setItem("pending_save_data_room_id", room.id);
@@ -469,9 +471,10 @@ function DataRoomViewer() {
           </motion.div>
         ) : !isUnlocked && roomAsDeck && room ? (
           <AccessGate
+            analyticsContext={{ source_surface: "room_viewer", room_id: room.id, workspace_id: room.user_id }}
             deck={roomAsDeck}
             onAccessGranted={async (email, password) => {
-          try {
+              try {
                 const payloadDocs = await dataRoomService.getDataRoomPayload(
                   handle!,
                   room.slug,
@@ -515,8 +518,10 @@ function DataRoomViewer() {
 
                 setIsUnlocked(true);
                 if (email) setViewerEmail(email);
+                return true;
               } catch {
                 setError("Failed to unlock data room payload.");
+                return false;
               }
             }}
             onVerifyPassword={(pass) =>
@@ -548,7 +553,7 @@ function DataRoomViewer() {
             <div className="flex-1 flex flex-col items-stretch relative">
             <div className="absolute top-4 right-4 md:top-6 md:right-6 z-[var(--ui-layer-viewer)]">
               {selectedDeck?.allow_download ? (
-                <DeckDownloadButton onRequestDownload={requestSelectedDeckDownload} />
+                <DeckDownloadButton analyticsContext={{ source_surface: "room_viewer", workspace_id: room.user_id, room_id: room.id, deck_id: selectedDeck.id, file_type: selectedDeck.file_type }} onRequestDownload={requestSelectedDeckDownload} />
               ) : null}
             </div>
             <div className="absolute top-4 left-4 md:top-6 md:left-6 z-[var(--ui-layer-viewer)] flex flex-wrap items-center gap-2 px-2 md:px-0">

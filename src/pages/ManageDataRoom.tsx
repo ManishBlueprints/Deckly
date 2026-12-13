@@ -996,6 +996,7 @@ function ManageDataRoom() {
           </div>
           <div className="p-4 sm:p-6">
             <AccessProtectionSection
+              analyticsContext={{ source_surface: "room_manager", workspace_id: profile?.id, plan: profile?.tier, room_id: roomId }}
               requireEmail={requireEmail}
               setRequireEmail={setRequireEmail}
               requirePassword={requirePassword}

@@ -5,7 +5,7 @@ import { assertDeckOwnership } from "./deckService.shared.ts";
 import { Deck, DeckPageStats, DeckLinkStats, DeckDownloadAnalytics, DataRoomDownloadAnalytics } from "../types";
 import type { AiScopeType } from "./aiScopeResolutionBuilder.ts";
 import { posthogConfig } from "./posthogConfig.ts";
-import { productAnalytics, sanitizeAnalyticsProperties } from "./productAnalytics.ts";
+import { productAnalytics, sanitizeAnalyticsProperties, type ProductAnalyticsEventMap, type ProductAnalyticsEventName } from "./productAnalytics.ts";
 import { buildVisitorSignalFromMetric, type VisitorSignal, type VisitorSignalMetric } from "./interestSignalService.ts";
 
 // Note: posthog.init is handled globally in main.tsx via PostHogProvider
@@ -99,7 +99,32 @@ type AiSummaryTelemetryMetadata = {
   session_id?: string | null;
   message_count?: number | null;
   error_message?: string | null;
-  [key: string]: unknown;
+  source_surface?: ProductAnalyticsEventMap["ai_summary_requested"]["source_surface"];
+  plan?: ProductAnalyticsEventMap["ai_summary_requested"]["plan"];
+  request_id?: string;
+  failure_code?: string;
+};
+
+const captureAiEvent = (event: Extract<ProductAnalyticsEventName, `ai_${string}`>, metadata: AiSummaryTelemetryMetadata) => {
+  productAnalytics.capture(event, {
+    source_surface: metadata.source_surface ?? "saved_library",
+    plan: metadata.plan,
+    scope_type: metadata.scope_type,
+    scope_id: metadata.scope_id,
+    auth_state: metadata.auth_state,
+    status: metadata.status,
+    cache_state: metadata.cache_state,
+    cached_reopen: metadata.cached_reopen,
+    partial_data: metadata.partial_data,
+    no_content: metadata.no_content,
+    quota_scope: metadata.quota_scope,
+    quota_remaining: metadata.quota_remaining,
+    usage_count: metadata.usage_count,
+    quota_limit: metadata.quota_limit,
+    message_count: metadata.message_count,
+    request_id: metadata.request_id,
+    failure_code: metadata.failure_code,
+  });
 };
 
 const captureEvent = (event: string, properties: Record<string, unknown>) => {
@@ -124,6 +149,7 @@ export type DataRoomAnalyticsBundle = {
     uniqueVisitors: number;
   }[];
   visitorSignals: VisitorSignal[];
+  nextVisitorCursor: string | null;
 };
 
 export const analyticsService = {
@@ -178,23 +204,23 @@ export const analyticsService = {
   },
 
   trackAiSummaryRequested(metadata: AiSummaryTelemetryMetadata) {
-    captureEvent("ai_summary_requested", metadata);
+    captureAiEvent("ai_summary_requested", metadata);
   },
 
   trackAiSummaryResolved(metadata: AiSummaryTelemetryMetadata) {
-    captureEvent("ai_summary_resolved", metadata);
+    captureAiEvent("ai_summary_resolved", metadata);
   },
 
   trackAiSummaryAuthPrompt(metadata: AiSummaryTelemetryMetadata) {
-    captureEvent("ai_summary_auth_prompt_shown", metadata);
+    captureAiEvent("ai_summary_auth_prompt_shown", metadata);
   },
 
   trackAiSummaryChatSubmitted(metadata: AiSummaryTelemetryMetadata) {
-    captureEvent("ai_summary_chat_submitted", metadata);
+    captureAiEvent("ai_summary_chat_submitted", metadata);
   },
 
   trackAiSummaryChatResolved(metadata: AiSummaryTelemetryMetadata) {
-    captureEvent("ai_summary_chat_resolved", metadata);
+    captureAiEvent("ai_summary_chat_resolved", metadata);
   },
 
   // Get or generate a persistent visitor ID
@@ -671,9 +697,10 @@ export const analyticsService = {
     }
   },
 
-  async getDataRoomAnalyticsBundle(roomId: string): Promise<DataRoomAnalyticsBundle> {
+  async getDataRoomAnalyticsBundle(roomId: string, afterVisitor: string | null = null): Promise<DataRoomAnalyticsBundle> {
     const { data, error } = await supabase.rpc("get_data_room_analytics_bundle", {
       p_room_id: roomId,
+      p_after_visitor: afterVisitor,
     });
     if (error) throw error;
     const bundle = data && typeof data === "object" && !Array.isArray(data)
@@ -683,6 +710,7 @@ export const analyticsService = {
       analytics: bundle.analytics ?? { totalVisitors: 0, perDeck: [] },
       locations: bundle.locations ?? { countries: [], cities: [] },
       documentStats: Array.isArray(bundle.documentStats) ? bundle.documentStats : [],
+      nextVisitorCursor: bundle.nextVisitorCursor ?? null,
       visitorSignals: Array.isArray((bundle as { visitorMetrics?: unknown }).visitorMetrics)
         ? ((bundle as { visitorMetrics: VisitorSignalMetric[] }).visitorMetrics)
             .map(buildVisitorSignalFromMetric)

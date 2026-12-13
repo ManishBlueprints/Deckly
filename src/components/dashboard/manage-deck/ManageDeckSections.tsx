@@ -1,3 +1,5 @@
+import { captureAccessIntent } from "../../../services/featureAnalytics";
+import type { FeatureContext } from "../../../services/productAnalytics";
 import React, { useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -338,6 +340,7 @@ export function ManageDeckDetailsSection({
 }
 
 interface AccessSectionProps {
+  analyticsContext: FeatureContext;
   requireEmail: boolean;
   requirePassword: boolean;
   allowDownload: boolean;
@@ -362,6 +365,7 @@ interface AccessSectionProps {
 }
 
 export function ManageDeckAccessSection({
+  analyticsContext,
   requireEmail,
   requirePassword,
   allowDownload,
@@ -428,6 +432,7 @@ export function ManageDeckAccessSection({
             checked={requireEmail}
             disabled={accessControlsLoading}
             onCheckedChange={(checked) => {
+              captureAccessIntent(analyticsContext, "email", checked);
               if (checked && !canUseAccessControls) return onAccessUpsell();
               onRequireEmailChange(checked);
             }}
@@ -466,6 +471,7 @@ export function ManageDeckAccessSection({
             checked={requirePassword}
             disabled={accessControlsLoading}
             onCheckedChange={(checked) => {
+              captureAccessIntent(analyticsContext, "password", checked);
               if (checked && !canUseAccessControls) return onAccessUpsell();
               onRequirePasswordChange(checked);
             }}
@@ -506,6 +512,7 @@ export function ManageDeckAccessSection({
             checked={allowDownload}
             disabled={downloadControlsLoading}
             onCheckedChange={(checked) => {
+              captureAccessIntent(analyticsContext, "downloads", checked);
               if (checked && !canUseDownloadControls) {
                 onDownloadUpsell();
                 return;
@@ -551,6 +558,7 @@ export function ManageDeckAccessSection({
             checked={enableExpiry}
             disabled={accessControlsLoading}
             onCheckedChange={(checked) => {
+              captureAccessIntent(analyticsContext, "expiry", checked);
               if (checked && !canUseAccessControls) return onAccessUpsell();
               onEnableExpiryChange(checked);
             }}

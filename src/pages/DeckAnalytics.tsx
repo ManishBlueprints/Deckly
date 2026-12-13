@@ -1,3 +1,5 @@
+import { productAnalytics } from "../services/productAnalytics";
+import { useProductMilestone } from "../hooks/useProductMilestone";
 import React, { useState, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -117,6 +119,7 @@ export default function DeckAnalytics() {
     isLoading: linksLoading,
     isFetching: linksFetching,
     isError: linksError,
+    isSuccess: linksReady,
     refetch: refetchLinkStats,
   } = useDeckLinkStats(deckId, ownerUserId, canViewAnalytics);
   const {
@@ -143,6 +146,10 @@ export default function DeckAnalytics() {
   const loading = deckLoading || (canViewAnalytics && stats.length === 0 && statsLoading);
   const isRefreshing =
     canViewAnalytics && (statsFetching || bookmarksFetching || signalsFetching || uniqueFetching || locationsFetching || linksFetching || downloadsFetching);
+  const analyticsContext = { source_surface: "creator_analytics" as const, workspace_id: ownerUserId, plan: profile?.tier, deck_id: deckId, file_type: deck?.file_type };
+  useProductMilestone("creator_analytics_viewed", deckId, canViewAnalytics, analyticsContext);
+  useProductMilestone("creator_analytics_loaded", deckId, canViewAnalytics && linksReady, analyticsContext);
+  useProductMilestone("creator_analytics_failed", deckId, canViewAnalytics && linksError, { ...analyticsContext, failure_code: "analytics_load_failed" });
   const totalSaves = bookmarks.length;
   const downloaders = downloadAnalytics?.downloaders ?? [];
   const downloadsByLink = useMemo(
@@ -392,6 +399,8 @@ export default function DeckAnalytics() {
         <div className="max-w-5xl mx-auto px-4 md:px-6 py-8 md:py-16 space-y-8 md:space-y-16">
           {!canUsePageAnalytics && !pageAnalytics.isLoading && (
             <FeatureGate
+              analyticsContext={analyticsContext}
+              upgradeSource="document_analytics_gate"
               access={pageAnalytics.access}
               onUpgrade={() => navigate(buildUpgradeUrl("document_analytics_gate"))}
             />
@@ -414,6 +423,7 @@ export default function DeckAnalytics() {
                     value={activeTab}
                     onValueChange={(v) => {
                       const tab = tabs.find((t) => t.id === v);
+                      if (tab) productAnalytics.capture("creator_analytics_tab_selected", { ...analyticsContext, tab: v });
                       if (tab) setActiveTab(v as "VISITS" | "TIME" | "DROPOFF" | "SAVES" | "LOCATION" | "LINKS");
                     }}
                     className="w-full md:w-auto"

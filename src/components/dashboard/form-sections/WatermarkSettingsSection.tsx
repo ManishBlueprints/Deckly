@@ -6,7 +6,10 @@ import { Label } from "../../ui/label";
 import { cn } from "@/lib/utils";
 import { PremiumFeatureIcon } from "../PremiumFeatureIcon";
 
+import { productAnalytics, type DocumentProperties } from "../../../services/productAnalytics";
+
 interface WatermarkSettingsSectionProps {
+  analyticsContext: DocumentProperties;
   enabled: boolean;
   text: string;
   status?: "disabled" | "pending" | "processing" | "ready" | "failed";
@@ -21,6 +24,7 @@ interface WatermarkSettingsSectionProps {
 }
 
 export function WatermarkSettingsSection({
+  analyticsContext,
   enabled,
   text,
   status = "disabled",
@@ -61,6 +65,7 @@ export function WatermarkSettingsSection({
   };
 
   const applyPreview = () => {
+    productAnalytics.capture("watermark_apply_clicked", analyticsContext);
     const normalized = text.trim();
     if (!normalized) {
       setError("Enter the watermark text before applying it.");
@@ -69,6 +74,11 @@ export function WatermarkSettingsSection({
     onTextChange(normalized);
     if (!requestChange(true)) return;
     setApplied(true);
+  };
+
+  const toggleWatermark = (next: boolean) => {
+    productAnalytics.capture(next ? "watermark_toggle_enabled" : "watermark_toggle_disabled", analyticsContext);
+    return requestChange(next);
   };
 
   const statusLabel = status === "ready"
@@ -96,7 +106,7 @@ export function WatermarkSettingsSection({
         )}
         onClick={() => {
           if (!isPdf && !enabled) return;
-          requestChange(!enabled);
+          toggleWatermark(!enabled);
         }}
       >
         <div>
@@ -110,7 +120,7 @@ export function WatermarkSettingsSection({
           checked={enabled}
           disabled={!isPdf && !enabled}
           onClick={(event) => event.stopPropagation()}
-          onCheckedChange={requestChange}
+          onCheckedChange={toggleWatermark}
           aria-label={canUseWatermarking ? "Enable deck watermark" : "Enable deck watermark, available on Raise"}
         />
       </div>
@@ -139,7 +149,10 @@ export function WatermarkSettingsSection({
           {status === "failed" && onRetry && (
             <button
               type="button"
-              onClick={() => void onRetry()}
+              onClick={() => {
+                productAnalytics.capture("watermark_retry_clicked", analyticsContext);
+                void onRetry();
+              }}
               disabled={isRetrying}
               className="px-3 py-2 text-xs font-semibold text-white border border-white/20 hover:bg-white/5 transition-colors rounded-md disabled:opacity-50"
             >

@@ -1,3 +1,4 @@
+import { productAnalytics } from "../../services/productAnalytics";
 import { useEffect, useState, useRef, useCallback, type ChangeEvent } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Save, ShieldAlert, Loader2, StickyNote } from "lucide-react";
@@ -52,10 +53,17 @@ export function RoomNotesSidebar({
     [dataRoomId, session, saveNoteMutation],
   );
 
+  const editing = useRef(false);
+  useEffect(() => { editing.current = false; }, [isOpen, dataRoomId]);
+
   const handleChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     if (!session) {
       onRequireAuth();
       return;
+    }
+    if (!editing.current) {
+      editing.current = true;
+      productAnalytics.capture("note_edit_started", { source_surface: "room_viewer", item_type: "room", room_id: dataRoomId, workspace_id: session.user.id });
     }
     const newContent = e.target.value;
     setContent(newContent);

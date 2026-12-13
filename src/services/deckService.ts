@@ -1,3 +1,4 @@
+import { captureAccessSettings } from "./featureAnalytics";
 import { supabase } from "./supabase.ts";
 import { deckBrandingService } from "./deckBrandingService.ts";
 import { deckLibraryService } from "./deckLibraryService.ts";
@@ -346,7 +347,12 @@ const deckCrudService = {
       .select()
       .single();
 
-    if (error) throw error;
+    const context = { source_surface: "document_editor" as const, workspace_id: userId, deck_id: deckId, file_type: data?.file_type, is_edit: true };
+    if (error) {
+      captureAccessSettings("failed", updates, context);
+      throw error;
+    }
+    captureAccessSettings("saved", updates, context);
     return data as Deck;
   },
 
@@ -640,49 +646,63 @@ const deckAnalyticsService = {
       const userId = providedUserId || (await getDeckSession())?.user.id;
       if (!userId) return [];
 
-      const { data: decks, error: decksError } = await supabase
-        .from("decks")
-        .select("id, title, slug, file_url, status, user_id, display_order, created_at, updated_at, description, file_size, file_type, display_mode, expires_at, thumbnail_url, page_count, source_filename, unique_visitors, watermark_status")
-        .eq("user_id", userId)
-        .neq("status", "DELETED")
-        .order("created_at", { ascending: false });
+      const pageSize = 250;
+      const results: DeckWithAnalytics[] = [];
+      let cursor: { created_at: string; id: string } | undefined;
+      while (true) {
+        let query = supabase
+          .from("decks")
+          .select("id, title, slug, file_url, status, user_id, display_order, created_at, updated_at, description, file_size, file_type, display_mode, expires_at, thumbnail_url, page_count, source_filename, unique_visitors, watermark_status")
+          .eq("user_id", userId)
+          .neq("status", "DELETED")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(pageSize);
+        if (cursor) {
+          query = query.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`);
+        }
+        const { data: decks, error: decksError } = await query;
 
-      if (decksError) throw decksError;
-      if (!decks || decks.length === 0) return [];
+        if (decksError) throw decksError;
+        if (!decks?.length) break;
 
-      const deckIds = decks.map((deck) => deck.id);
-      const { data: analyticsRows, error: analyticsError } = await supabase.rpc(
-        "get_deck_list_analytics",
-        { p_deck_ids: deckIds },
-      );
-      if (analyticsError) throw analyticsError;
-      const analyticsByDeck = new Map(
-        ((analyticsRows || []) as {
-          deck_id: string;
-          save_count: number;
-          active_link_count: number;
-          total_link_count: number;
-          last_viewed_at: string | null;
-          total_time_seconds: number;
-          tags: LibraryTag[] | null;
-        }[]).map((row) => [row.deck_id, row]),
-      );
+        const deckIds = decks.map((deck) => deck.id);
+        const { data: analyticsRows, error: analyticsError } = await supabase.rpc(
+          "get_deck_list_analytics",
+          { p_deck_ids: deckIds },
+        );
+        if (analyticsError) throw analyticsError;
+        const analyticsByDeck = new Map(
+          ((analyticsRows || []) as {
+            deck_id: string;
+            save_count: number;
+            active_link_count: number;
+            total_link_count: number;
+            last_viewed_at: string | null;
+            total_time_seconds: number;
+            tags: LibraryTag[] | null;
+          }[]).map((row) => [row.deck_id, row]),
+        );
 
-      return (decks as Deck[]).map((deck) => ({
-        ...deck,
-        pages: [],
-        active_link_count: analyticsByDeck.get(deck.id)?.active_link_count || 0,
-        total_views: Number(deck.unique_visitors || 0),
-        save_count: analyticsByDeck.get(deck.id)?.save_count || 0,
-        last_viewed_at: analyticsByDeck.get(deck.id)?.last_viewed_at || null,
-        avg_attention_seconds: deck.unique_visitors
-          ? Number(analyticsByDeck.get(deck.id)?.total_time_seconds || 0) / deck.unique_visitors
-          : 0,
-        total_link_count: analyticsByDeck.get(deck.id)?.total_link_count || 0,
-        tags: (analyticsByDeck.get(deck.id)?.tags || [])
-          .map((tag) => normalizeLibraryTag(tag))
-          .filter((tag): tag is LibraryTag => Boolean(tag)),
-      })) as DeckWithAnalytics[];
+        results.push(...(decks as Deck[]).map((deck) => ({
+          ...deck,
+          pages: [],
+          active_link_count: analyticsByDeck.get(deck.id)?.active_link_count || 0,
+          total_views: Number(deck.unique_visitors || 0),
+          save_count: analyticsByDeck.get(deck.id)?.save_count || 0,
+          last_viewed_at: analyticsByDeck.get(deck.id)?.last_viewed_at || null,
+          avg_attention_seconds: deck.unique_visitors
+            ? Number(analyticsByDeck.get(deck.id)?.total_time_seconds || 0) / deck.unique_visitors
+            : 0,
+          total_link_count: analyticsByDeck.get(deck.id)?.total_link_count || 0,
+          tags: (analyticsByDeck.get(deck.id)?.tags || [])
+            .map((tag) => normalizeLibraryTag(tag))
+            .filter((tag): tag is LibraryTag => Boolean(tag)),
+        })) as DeckWithAnalytics[]);
+        if (decks.length < pageSize) break;
+        cursor = decks[decks.length - 1];
+      }
+      return results;
     });
   },
 };

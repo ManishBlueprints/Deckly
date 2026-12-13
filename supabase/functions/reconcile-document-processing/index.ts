@@ -1,3 +1,4 @@
+import { captureWatermarkOutcome, type WatermarkFailureCode } from "../_shared/watermark-analytics.ts";
 import { createClient } from "@supabase/supabase-js";
 import {
   deleteCloudConvertJob,
@@ -9,7 +10,7 @@ import {
 import { copyObject, deleteObject, headObject, readObjectRange } from "../_shared/r2.ts";
 import { timingSafeEqual } from "../_shared/billing.ts";
 import { ACTIVE_DOCUMENT_PROCESSING_STATUSES } from "../_shared/document-processing.ts";
-import { capturePostHogEvent } from "../_shared/posthog.ts";
+import { captureOfficeAccessSettings, capturePostHogEvent } from "../_shared/posthog.ts";
 
 const BATCH_SIZE = 20;
 const SUBMISSION_GRACE_MS = 5 * 60 * 1000;
@@ -100,7 +101,7 @@ class PublishingLeaseLostError extends Error {
 async function failJob(
   admin: ReturnType<typeof adminClient>,
   job: ProcessingJob,
-  code: string,
+  code: WatermarkFailureCode,
   detail: string,
   publishClaimToken?: string,
 ) {
@@ -115,8 +116,10 @@ async function failJob(
     .eq("id", job.id)
     .in("status", ["submitting", "processing", "validating", "publishing"]);
   if (publishClaimToken) query = query.eq("publish_claim_token", publishClaimToken);
-  const { error } = await query;
+  const { data: transitioned, error } = await query.select("id").maybeSingle();
   if (error) throw error;
+  if (!transitioned) return;
+  await captureWatermarkOutcome(job, "failed", code);
   if (job.operation === "office_publish") {
     await capturePostHogEvent("deck_upload_failed", job.user_id, {
       workspace_id: job.user_id,
@@ -303,6 +306,17 @@ async function validateAndPublish(admin: ReturnType<typeof adminClient>, job: Pr
       });
       if (error) throw error;
       if (!data) throw new PublishingLeaseLostError();
+      try {
+        const { data: settings, error: settingsError } = await admin.from("decks")
+          .select("require_email, require_password, expires_at, allow_download")
+          .eq("id", claimed.deck_id)
+          .eq("content_revision", claimed.source_content_revision)
+          .maybeSingle();
+        if (settingsError) throw settingsError;
+        if (settings) await captureOfficeAccessSettings(claimed, settings);
+      } catch {
+        console.error("PostHog access settings capture failed", { jobId: claimed.id });
+      }
       await capturePostHogEvent("deck_upload_completed", claimed.user_id, {
         workspace_id: claimed.user_id,
         source_surface: "document_editor",
@@ -367,6 +381,7 @@ async function validateAndPublish(admin: ReturnType<typeof adminClient>, job: Pr
       if (error) throw error;
       if (!data) throw new PublishingLeaseLostError();
     }
+    await captureWatermarkOutcome(claimed, "ready");
     if (claimed.provider_job_id) await deleteCloudConvertJob(claimed.provider_job_id).catch(() => undefined);
     return true;
   } catch (error) {
@@ -414,7 +429,7 @@ async function reconcileJob(admin: ReturnType<typeof adminClient>, job: Processi
     return "superseded";
   }
   if (new Date(job.deadline_at) <= new Date()) {
-    await admin.from("document_processing_jobs")
+    const { data: transitioned, error } = await admin.from("document_processing_jobs")
       .update({
         status: "timed_out",
         provider_error_code: "deadline_exceeded",
@@ -423,7 +438,10 @@ async function reconcileJob(admin: ReturnType<typeof adminClient>, job: Processi
         cleanup_after: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       })
       .eq("id", job.id)
-      .in("status", ACTIVE_DOCUMENT_PROCESSING_STATUSES);
+      .in("status", ACTIVE_DOCUMENT_PROCESSING_STATUSES)
+      .select("id").maybeSingle();
+    if (error) throw error;
+    if (transitioned) await captureWatermarkOutcome(job, "failed", "deadline_exceeded");
     if (job.provider_job_id) await deleteCloudConvertJob(job.provider_job_id).catch(() => undefined);
     return "timed_out";
   }
@@ -445,7 +463,7 @@ async function reconcileJob(admin: ReturnType<typeof adminClient>, job: Processi
     return await validateAndPublish(admin, job, providerJob) ? "published" : "failed";
   }
   if (["error", "cancelled"].includes(providerJob.status)) {
-    await failJob(admin, job, `provider_${providerJob.status}`, "CloudConvert could not complete this document.");
+    await failJob(admin, job, providerJob.status === "error" ? "provider_error" : "provider_cancelled", "CloudConvert could not complete this document.");
     return "failed";
   }
   return "waiting";

@@ -108,6 +108,7 @@ function OwnerDeckPreview() {
   const { data: isSaved = false } = useIsDeckSaved(deck?.id, session?.user?.id);
   const saveToLibraryMutation = useSaveToLibraryMutation(session?.user?.id);
   const aiSummary = useAiSummaryPanel({
+    sourceSurface: "document_editor",
     onRequireAuth: () => {
       setShowAuthModal(true);
     },

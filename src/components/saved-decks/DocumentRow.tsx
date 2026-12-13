@@ -1,3 +1,4 @@
+import { productAnalytics } from "../../services/productAnalytics";
 import { memo, useState, useEffect, useRef } from "react";
 import { SavedDeckOrganized, LibraryFolder, LibraryTag } from "../../types";
 import { LibraryActionMenu } from "./LibraryActionMenu";
@@ -69,6 +70,7 @@ export const DocumentRow = memo(function DocumentRow({
   }, [deck.investor_note, isEditingNote]);
 
   const handleNoteClick = () => {
+    productAnalytics.capture("note_edit_started", { source_surface: "saved_library", item_type: "deck", deck_id: deck.deck_id });
     setIsEditingNote(true);
     if (focusTimeoutRef.current) {
       clearTimeout(focusTimeoutRef.current);
@@ -116,8 +118,10 @@ export const DocumentRow = memo(function DocumentRow({
     setIsEditingNote(false);
   };
 
+  const trackOpen = () => productAnalytics.capture("library_item_opened", { source_surface: "saved_library", item_type: "deck", deck_id: deck.deck_id });
   return (
     <SavedLibraryItemRow
+      onOpen={trackOpen}
       title={deck.title}
       href={`/${deck.user_handle}/${deck.slug}`}
       creator={deck.user_handle || "Unknown creator"}
@@ -149,7 +153,7 @@ export const DocumentRow = memo(function DocumentRow({
             folders={folders}
             tags={tags}
             openLabel="Open Deck"
-            openAction={() => window.open(`/${deck.user_handle}/${deck.slug}`, "_blank", "noopener,noreferrer")}
+            openAction={() => { trackOpen(); window.open(`/${deck.user_handle}/${deck.slug}`, "_blank", "noopener,noreferrer"); }}
             summarizeLabel="Summarize with AI"
             onSummarize={onSummarize}
             unsaveLabel="Remove from Saved"

@@ -284,6 +284,7 @@ function ManageDeck() {
             />
 
             <ManageDeckAccessSection
+              analyticsContext={{ source_surface: "document_editor", workspace_id: userProfile?.id, plan: userProfile?.tier, deck_id: existingDeck?.id, file_type: fileType, is_edit: Boolean(editId) }}
               requireEmail={requireEmail}
               requirePassword={requirePassword}
               allowDownload={allowDownload}
@@ -317,6 +318,7 @@ function ManageDeck() {
               onExpiresAtChange={setExpiresAt}
             >
               <WatermarkSettingsSection
+                analyticsContext={{ source_surface: "document_editor", workspace_id: userProfile?.id, plan: userProfile?.tier, deck_id: existingDeck?.id, file_type: fileType, is_edit: Boolean(editId) }}
                 embedded
                 enabled={watermarkEnabled}
                 text={watermarkText}
@@ -358,6 +360,7 @@ function ManageDeck() {
         onClose={() => setShowUpsell(false)}
         featureName={upsellFeature}
         upgradeSource={upgradeSourceForFeature(upsellFeature)}
+        documentContext={{ deck_id: existingDeck?.id, file_type: fileType, is_edit: Boolean(editId) }}
       />
     </WorkspaceShell>
   );

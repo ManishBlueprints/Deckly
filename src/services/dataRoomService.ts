@@ -1,3 +1,4 @@
+import { captureAccessSettings } from "./featureAnalytics";
 import { supabase } from "./supabase.ts";
 import { getRequiredSessionUserId, getSessionUserId } from "./authSession.ts";
 import {
@@ -83,6 +84,7 @@ export const dataRoomService = {
         throw error;
       }
       const room = data as DataRoom;
+      captureAccessSettings("saved", roomData, { source_surface: "room_manager", workspace_id: userId, room_id: room.id });
       productAnalytics.capture("data_room_created", {
         workspace_id: userId,
         source_surface: "room_manager",
@@ -91,6 +93,9 @@ export const dataRoomService = {
         event_id: `room:${room.id}:created`,
       });
       return room;
+    }).catch((error) => {
+      captureAccessSettings("failed", roomData, { source_surface: "room_manager" });
+      throw error;
     });
   },
 
@@ -166,12 +171,16 @@ export const dataRoomService = {
 
       if (error) throw error;
       const room = data as DataRoom;
+      captureAccessSettings("saved", updates, { source_surface: "room_manager", workspace_id: room.user_id, room_id: room.id });
       productAnalytics.capture("data_room_updated", {
         workspace_id: room.user_id,
         source_surface: "room_manager",
         room_id: room.id,
       });
       return room;
+    }).catch((error) => {
+      captureAccessSettings("failed", updates, { source_surface: "room_manager", room_id: id });
+      throw error;
     });
   },
 

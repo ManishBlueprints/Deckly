@@ -101,6 +101,6 @@ export const DataRoomCreateTour: React.FC<DataRoomCreateTourProps> = ({
   if (!run) return null;
 
   return (
-    <JoyrideWrapper steps={steps} run={run} onEvent={handleJoyrideEvent} />
+    <JoyrideWrapper tourId="DataRoomCreateTour" steps={steps} run={run} onEvent={handleJoyrideEvent} />
   );
 };

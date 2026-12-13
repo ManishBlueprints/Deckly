@@ -13,6 +13,8 @@ type TableChain = {
   neq: ReturnType<typeof vi.fn>;
   in: ReturnType<typeof vi.fn>;
   order: ReturnType<typeof vi.fn>;
+  limit: ReturnType<typeof vi.fn>;
+  or: ReturnType<typeof vi.fn>;
   maybeSingle: ReturnType<typeof vi.fn>;
   single: ReturnType<typeof vi.fn>;
   then: PromiseLike<MockResponse>["then"];
@@ -62,6 +64,8 @@ const mocks = vi.hoisted(() => {
       neq: vi.fn(() => chain),
       in: vi.fn(() => chain),
       order: vi.fn(() => chain),
+      limit: vi.fn(() => chain),
+      or: vi.fn(() => chain),
       maybeSingle: vi.fn(async () => consumeResponse(`${table}.${mode}.maybeSingle`)),
       single: vi.fn(async () => consumeResponse(`${table}.${mode}.single`)),
       then: ((resolve, reject) =>
@@ -349,6 +353,19 @@ describe("deckService.getDecksWithAnalytics", () => {
   beforeEach(() => {
     mocks.responseQueues.clear();
     vi.clearAllMocks();
+  });
+
+  it("continues past a full page and hydrates only the IDs in each batch", async () => {
+    const rows = Array.from({ length: 251 }, (_, i) => ({
+      id: String(251 - i), created_at: "2026-05-14T00:00:00.000Z",
+    }));
+    mocks.queueResponse("decks.select", [
+      { data: rows.slice(0, 250) }, { data: rows.slice(250) },
+    ]);
+    const decks = await deckService.getDecksWithAnalytics("user-1");
+    expect(decks.map(deck => deck.id)).toEqual(rows.map(row => row.id));
+    expect(mocks.mockSupabase.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.mockSupabase.rpc).toHaveBeenLastCalledWith("get_deck_list_analytics", { p_deck_ids: ["1"] });
   });
 
   it("hydrates deck link counts without overwriting analytics fields", async () => {

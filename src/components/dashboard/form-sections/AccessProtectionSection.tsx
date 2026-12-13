@@ -1,3 +1,5 @@
+import { captureAccessIntent } from "../../../services/featureAnalytics";
+import type { FeatureContext } from "../../../services/productAnalytics";
 import { useState, type ReactNode } from "react";
 import { Lock, Eye, EyeOff, Mail, CalendarDays, Download } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -8,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { PremiumFeatureIcon } from "../PremiumFeatureIcon";
 
 interface AccessProtectionSectionProps {
+  analyticsContext: FeatureContext;
   requireEmail: boolean;
   setRequireEmail: (v: boolean) => void;
   expiryEnabled: boolean;
@@ -93,6 +96,7 @@ function AccessOptionCard({
 }
 
 export function AccessProtectionSection({
+  analyticsContext,
   requireEmail,
   setRequireEmail,
   expiryEnabled,
@@ -139,6 +143,7 @@ export function AccessProtectionSection({
             description="ID authentication"
             disabled={accessControlsLoading}
             onChange={(checked) => {
+              captureAccessIntent(analyticsContext, "email", checked);
               if (checked && !canUseAccessControls) return requestAccessControl();
               setRequireEmail(checked);
             }}
@@ -152,6 +157,7 @@ export function AccessProtectionSection({
             description="Password lock"
             disabled={accessControlsLoading}
             onChange={(checked) => {
+              captureAccessIntent(analyticsContext, "password", checked);
               if (checked && !canUseAccessControls) return requestAccessControl();
               setRequirePassword(checked);
             }}
@@ -166,6 +172,7 @@ export function AccessProtectionSection({
               description={allowDownload ? "Download enabled" : "Download disabled"}
               disabled={downloadControlsLoading}
               onChange={(checked) => {
+              captureAccessIntent(analyticsContext, "downloads", checked);
                 if (checked && !canUseDownloadControls) {
                   onDownloadUpsell?.();
                   return;
@@ -183,6 +190,7 @@ export function AccessProtectionSection({
             description="Duration control"
             disabled={accessControlsLoading}
             onChange={(checked) => {
+              captureAccessIntent(analyticsContext, "expiry", checked);
               if (checked && !canUseAccessControls) return requestAccessControl();
               setExpiryEnabled(checked);
               if (!checked) setExpiryDate("");

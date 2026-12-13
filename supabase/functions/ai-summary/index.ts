@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
   type AiScopeDocumentRecord,
   type AiScopeReference,
@@ -29,8 +29,8 @@ import {
   AI_RETRIEVAL_MAX_CHARACTERS,
   AI_RETRIEVAL_MAX_RESULTS,
   type AiRetrievedSnippet,
-  createAiRetrievalQueryService,
-} from "../../../src/services/aiRetrievalQueryService.ts";
+  createAiRetrievalCore,
+} from "../../../src/services/aiRetrievalCore.ts";
 import {
   AI_CHAT_COMPLETIONS_URL,
   AI_EMBEDDING_MODEL_IDENTIFIER,
@@ -697,7 +697,7 @@ const recordGuestSummaryUsage = async (
 };
 
 const createRetrievalService = (supabaseClient: SupabaseClient) =>
-  createAiRetrievalQueryService({
+  createAiRetrievalCore({
     async getLatestContentHash(scope) {
       const { data, error } = await supabaseClient
         .from("ai_chunk_embeddings")

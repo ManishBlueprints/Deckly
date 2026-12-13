@@ -21,6 +21,7 @@ import { WatermarkSettingsSection } from "./form-sections/WatermarkSettingsSecti
 import { DangerZoneSection } from "./form-sections/DangerZoneSection";
 import { Button } from "../ui/button";
 import { AlertCircle, Save } from "lucide-react";
+import { upgradeSourceForFeature } from "../../services/upgradeAttribution";
 import { TierUpsellModal } from "./TierUpsellModal";
 import { useTierFeatureAccess } from "../../hooks/useTierEntitlements";
 import { TIER_CONFIG, type Tier } from "../../constants/tiers";
@@ -364,6 +365,7 @@ export function DeckSettingsForm({
       />
 
       <AccessProtectionSection
+              analyticsContext={{ source_surface: "document_editor", workspace_id: deck.user_id, plan: profile?.tier, deck_id: deck.id, file_type: deck.file_type || "pdf", is_edit: true }}
         requireEmail={requireEmail}
         setRequireEmail={setRequireEmail}
         expiryEnabled={expiryEnabled}
@@ -386,6 +388,7 @@ export function DeckSettingsForm({
         setViewPassword={setViewPassword}
       >
         <WatermarkSettingsSection
+          analyticsContext={{ source_surface: "document_editor", workspace_id: deck.user_id, plan: profile?.tier, deck_id: deck.id, file_type: deck.file_type || "pdf", is_edit: true }}
           embedded
           enabled={watermarkEnabled}
           text={watermarkText}
@@ -464,6 +467,8 @@ export function DeckSettingsForm({
         isOpen={showUpsell}
         onClose={() => setShowUpsell(false)}
         featureName={upsellFeature}
+        upgradeSource={upgradeSourceForFeature(upsellFeature)}
+        documentContext={{ deck_id: deck.id, file_type: deck.file_type || "pdf", is_edit: true }}
       />
 
       {/* Progress Notification */}

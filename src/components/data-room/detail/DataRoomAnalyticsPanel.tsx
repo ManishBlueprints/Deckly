@@ -1,3 +1,5 @@
+import { useProductMilestone } from "../../../hooks/useProductMilestone";
+import { productAnalytics, type FeatureContext } from "../../../services/productAnalytics";
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { BarChart3, Clock, Download, Eye, Globe, MapPin, Users, ChevronDown } from "lucide-react";
@@ -43,6 +45,9 @@ interface RoomDocumentStat {
 }
 
 interface DataRoomAnalyticsPanelProps {
+  analyticsContext: FeatureContext;
+  analyticsReady: boolean;
+  analyticsFailed: boolean;
   totalVisitors: number;
   totalViews: number;
   totalTimeSeconds: number;
@@ -50,6 +55,8 @@ interface DataRoomAnalyticsPanelProps {
   roomDocumentStats: RoomDocumentStat[];
   signalsLoading: boolean;
   roomSignals: VisitorSignal[];
+  onLoadMoreVisitors?: () => void;
+  loadingVisitors?: boolean;
   downloadAnalytics: DataRoomDownloadAnalytics;
   downloadLoading?: boolean;
   isLoadingMoreDownloaders?: boolean;
@@ -71,6 +78,7 @@ function formatDownloadDate(value: unknown): string {
 }
 
 export function DataRoomAnalyticsPanel({
+  analyticsContext, analyticsReady, analyticsFailed,
   totalVisitors,
   totalViews,
   totalTimeSeconds,
@@ -78,6 +86,8 @@ export function DataRoomAnalyticsPanel({
   roomDocumentStats,
   signalsLoading,
   roomSignals,
+  onLoadMoreVisitors,
+  loadingVisitors,
   downloadAnalytics,
   downloadLoading = false,
   isLoadingMoreDownloaders = false,
@@ -87,6 +97,9 @@ export function DataRoomAnalyticsPanel({
   const [activeTab, setActiveTab] = useState<TabKey>("VISITS");
   const [expandedVisitor, setExpandedVisitor] = useState<string | null>(null);
 
+  useProductMilestone("creator_analytics_viewed", analyticsContext.room_id, true, analyticsContext);
+  useProductMilestone("creator_analytics_loaded", analyticsContext.room_id, analyticsReady, analyticsContext);
+  useProductMilestone("creator_analytics_failed", analyticsContext.room_id, analyticsFailed, { ...analyticsContext, failure_code: "analytics_load_failed" });
   const avgTimePerView = totalViews > 0 ? totalTimeSeconds / totalViews : 0;
   const maxViews = useMemo(
     () => Math.max(...roomDocumentStats.map((s) => s.totalViews), 1),
@@ -198,7 +211,7 @@ export function DataRoomAnalyticsPanel({
             tabs={
               <AnalyticsTabs
                 value={activeTab}
-                onValueChange={(v) => setActiveTab(v as TabKey)}
+                onValueChange={(v) => { productAnalytics.capture("creator_analytics_tab_selected", { ...analyticsContext, tab: v }); setActiveTab(v as TabKey); }}
                 className="w-full md:w-auto"
                 tabs={[
                   { value: "VISITS", label: "Visits" },
@@ -376,6 +389,7 @@ export function DataRoomAnalyticsPanel({
             {visitorActivity.length > 0 && (
               <Badge className="ml-auto bg-primary text-primary-foreground font-medium text-xs px-3 py-1 rounded w-fit">
                 {visitorActivity.length} Viewer{visitorActivity.length !== 1 ? "s" : ""}
+                {onLoadMoreVisitors || onLoadMoreDownloaders ? " loaded" : ""}
               </Badge>
             )}
           </div>
@@ -547,6 +561,16 @@ export function DataRoomAnalyticsPanel({
                   </motion.div>
                 );
               })}
+              {onLoadMoreVisitors && (
+                <button
+                  type="button"
+                  onClick={onLoadMoreVisitors}
+                  disabled={loadingVisitors}
+                  className="w-full py-3 font-semibold text-primary hover:text-primary/80 disabled:opacity-50"
+                >
+                  {loadingVisitors ? "Loading..." : "Load more viewers"}
+                </button>
+              )}
             </div>
           )}
         </div>

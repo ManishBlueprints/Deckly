@@ -1,3 +1,4 @@
+import posthog from "posthog-js";
 /// <reference types="vitest/globals" />
 
 import { vi } from "vitest";
@@ -196,6 +197,17 @@ describe("analyticsService ownership gates", () => {
       downloaders_truncated: true,
       documents: [],
       downloaders: [],
+    });
+  });
+});
+
+
+describe("AI product telemetry privacy", () => {
+  it("keeps legacy event names while allowlisting safe typed properties", () => {
+    vi.clearAllMocks();
+    analyticsService.trackAiSummaryResolved({ scope_type: "deck", scope_id: "deck-1", scope_label: "Confidential company", error_message: "secret prompt", status: "error", source_surface: "deck_viewer", plan: "PRO", request_id: "request-1", failure_code: "summary_failed", quota_remaining: 0 });
+    expect(posthog.capture).toHaveBeenCalledWith("ai_summary_resolved", {
+      source_surface: "deck_viewer", plan: "PRO", scope_type: "deck", scope_id: "deck-1", status: "error", request_id: "request-1", failure_code: "summary_failed", quota_remaining: 0,
     });
   });
 });

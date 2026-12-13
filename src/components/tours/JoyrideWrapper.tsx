@@ -1,8 +1,10 @@
+import { createTourAnalytics } from "../../services/tourAnalytics";
 import React from "react";
 import { Joyride, EventData, Step, Styles } from "react-joyride";
 import { useTheme } from "../../contexts/ThemeContext";
 
 interface JoyrideWrapperProps {
+  tourId?: string;
   steps: Step[];
   run: boolean;
   onEvent?: (data: EventData) => void;
@@ -15,6 +17,7 @@ interface JoyrideWrapperProps {
 
 export const JoyrideWrapper: React.FC<JoyrideWrapperProps> = ({
   steps,
+  tourId,
   run,
   onEvent,
   continuous = true,
@@ -24,6 +27,7 @@ export const JoyrideWrapper: React.FC<JoyrideWrapperProps> = ({
   debug,
 }) => {
   const { theme } = useTheme();
+  const trackTour = React.useMemo(() => tourId ? createTourAnalytics(tourId) : undefined, [tourId]);
 
   const semanticStyles = (() => {
     const root = getComputedStyle(document.documentElement);
@@ -67,7 +71,7 @@ export const JoyrideWrapper: React.FC<JoyrideWrapperProps> = ({
     <Joyride
       steps={processedSteps}
       run={run}
-      onEvent={onEvent}
+      onEvent={(data) => { trackTour?.(data); onEvent?.(data); }}
       continuous={continuous}
       scrollToFirstStep={scrollToFirstStep}
       stepIndex={stepIndex}

@@ -1,3 +1,4 @@
+import { productAnalytics } from "../../services/productAnalytics";
 import { memo, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -109,6 +110,7 @@ export const SavedRoomRow = memo(function SavedRoomRow({
       toast.error(err instanceof Error ? err.message : "Failed to move room.");
     },
     onSuccess: async () => {
+      productAnalytics.capture("library_item_organized", { source_surface: "saved_library", workspace_id: session?.user?.id, room_id: room.data_room_id ?? undefined, item_type: "room", organization_type: "folder" });
       await queryClient.invalidateQueries({
         queryKey: ["saved-data-rooms", session?.user?.id],
       });
@@ -140,6 +142,7 @@ export const SavedRoomRow = memo(function SavedRoomRow({
   }, [initialNote, isEditingNote]);
 
   const handleNoteClick = () => {
+    productAnalytics.capture("note_edit_started", { source_surface: "saved_library", item_type: "room", room_id: room.data_room_id ?? undefined });
     setIsEditingNote(true);
     if (focusTimeoutRef.current) {
       clearTimeout(focusTimeoutRef.current);
@@ -198,8 +201,10 @@ export const SavedRoomRow = memo(function SavedRoomRow({
     ? getDataRoomPath(effectiveHandle, room.slug)
     : null;
 
+  const trackOpen = () => productAnalytics.capture("library_item_opened", { source_surface: "saved_library", item_type: "room", room_id: room.data_room_id ?? undefined });
   return (
     <SavedLibraryItemRow
+      onOpen={trackOpen}
       title={room.title}
       href={savedRoomHref}
       creator={effectiveHandle || "Unknown owner"}
@@ -234,6 +239,7 @@ export const SavedRoomRow = memo(function SavedRoomRow({
             openLabel="Open Room"
             openAction={() => {
               if (room.data_room_id && effectiveHandle !== null && savedRoomHref) {
+                trackOpen();
                 window.open(savedRoomHref, "_blank", "noopener,noreferrer");
               }
             }}
