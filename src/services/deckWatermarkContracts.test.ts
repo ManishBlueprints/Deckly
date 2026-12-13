@@ -64,10 +64,10 @@ describe("deck watermark contracts", () => {
   it("fails access and download controls closed while entitlements load", () => {
     expect(manageDeck).toContain('canUseAccessControls={accessControls.access.state === "available"}');
     expect(manageDeck).toContain('canUseDownloadControls={downloadControls.access.state === "available"}');
-    expect(manageDeck).toContain('watermarkControls.isLoading || watermarkControls.access.state === "available"');
+    expect(manageDeck).toContain('canUseWatermarking={watermarkControls.access.state === "available"}');
     expect(deckSettingsForm).toContain('canUseAccessControls={accessControls.access.state === "available"}');
     expect(deckSettingsForm).toContain('canUseDownloadControls={downloadControls.access.state === "available"}');
-    expect(deckSettingsForm).toContain('watermarkControls.isLoading || watermarkControls.access.state === "available"');
+    expect(deckSettingsForm).toContain('canUseWatermarking={watermarkControls.access.state === "available"}');
     expect(deckSettingsForm).toContain("Object.prototype.hasOwnProperty.call(TIER_CONFIG, persistedTier)");
   });
 

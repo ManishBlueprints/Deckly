@@ -4,27 +4,32 @@ import type { SignalLabel } from "../../services/interestSignalService";
 
 const signalConfig: Record<
   SignalLabel,
-  { icon: React.ElementType; className: string }
+  { icon: React.ElementType; tone: string; accent: string }
 > = {
   Revisited: {
     icon: RefreshCw,
-    className: "bg-blue-50 text-blue-600 border-blue-200",
+    tone: "bg-ui-info/10 border-ui-info/20",
+    accent: "text-ui-info",
   },
   "Viewed multiple times": {
     icon: Eye,
-    className: "bg-indigo-50 text-indigo-600 border-indigo-200",
+    tone: "bg-ui-chart-5/10 border-ui-chart-5/20",
+    accent: "text-ui-chart-5",
   },
   "Spent time on key slides": {
     icon: Clock,
-    className: "bg-emerald-50 text-emerald-600 border-emerald-200",
+    tone: "bg-ui-primary/10 border-ui-primary/20",
+    accent: "text-ui-primary",
   },
   "Returned quickly": {
     icon: Zap,
-    className: "bg-amber-50 text-amber-600 border-amber-200",
+    tone: "bg-ui-warning/10 border-ui-warning/20",
+    accent: "text-ui-warning",
   },
   "Extended viewing": {
     icon: Timer,
-    className: "bg-violet-50 text-violet-600 border-violet-200",
+    tone: "bg-ui-chart-3/10 border-ui-chart-3/20",
+    accent: "text-ui-chart-3",
   },
 };
 
@@ -43,12 +48,12 @@ export function InterestSignalBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border transition-colors",
-        config.className,
+        "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium leading-4 text-ui-text",
+        config.tone,
         className,
       )}
     >
-      <Icon size={12} />
+      <Icon size={14} aria-hidden="true" className={cn("shrink-0", config.accent)} />
       {signal}
     </span>
   );

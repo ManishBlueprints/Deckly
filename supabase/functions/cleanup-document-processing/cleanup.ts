@@ -35,13 +35,14 @@ function isStorageKey(value: string | null): value is string {
   return !!value && !/^https?:\/\//i.test(value);
 }
 
-async function deleteProcessingPrefix(job: Job) {
-  const prefix = `${job.user_id}/processing/${job.id}/`;
-  const objects = await listAllObjects("decks", prefix);
-  await deleteObjects("decks", objects.map((object) => object.name).filter((path) => path.startsWith(prefix)));
-}
+const storage = { deleteObject, listAllObjects, deleteObjects, findCloudConvertJobsByTag, deleteCloudConvertJob };
 
-const storage = { deleteObject, deleteProcessingPrefix, findCloudConvertJobsByTag, deleteCloudConvertJob };
+async function deleteProcessingPrefix(job: Job, liveSource: string | null, io: typeof storage) {
+  const prefix = `${job.user_id}/processing/${job.id}/`;
+  const objects = await io.listAllObjects("decks", prefix);
+  await io.deleteObjects("decks", objects.map((object) => object.name)
+    .filter((path) => path.startsWith(prefix) && path !== liveSource));
+}
 
 export async function cleanupJob(admin: ReturnType<typeof adminClient>, job: Job, io = storage) {
   const { data: deck, error: deckError } = await admin.from("decks")
@@ -64,6 +65,7 @@ export async function cleanupJob(admin: ReturnType<typeof adminClient>, job: Job
     }
   }
 
+  let liveSource = deck?.status === "PENDING" ? deck.file_url : null;
   if (job.status !== "completed" && deck?.status === "PENDING" && deck.file_url === job.source_path) {
     // A new failed draft is owner-visible and retryable for seven days. Once
     // its retention window ends, make it non-counting/non-shareable.
@@ -73,11 +75,17 @@ export async function cleanupJob(admin: ReturnType<typeof adminClient>, job: Job
       .eq("content_revision", job.source_content_revision)
       .eq("file_url", job.source_path).select("id").maybeSingle();
     if (error) throw error;
-    // A zero-row match means the draft changed. Leave its current revision alone.
-    if (!data) console.info("Skipped changed draft", { jobId: job.id });
+    liveSource = null;
+    if (!data) {
+      // A newer revision can still reference the same staging object.
+      const { data: current, error: readError } = await admin.from("decks")
+        .select("status, file_url").eq("id", job.deck_id).maybeSingle();
+      if (readError) throw readError;
+      if (current && current.status !== "DELETED") liveSource = current.file_url;
+    }
   }
 
-  await io.deleteProcessingPrefix(job);
+  await deleteProcessingPrefix(job, liveSource, io);
   const providerJobIds = new Set<string>();
   if (job.provider_job_id) providerJobIds.add(job.provider_job_id);
   if (job.status === "superseded") {

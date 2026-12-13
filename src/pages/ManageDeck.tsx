@@ -1,3 +1,4 @@
+import { WATERMARK_TEXT_REQUIRED, clearWatermarkTextError } from "../utils/watermarkValidation";
 import React, { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -167,7 +168,7 @@ function ManageDeck() {
     if ((!file && !editId) || !title || !slug) return;
 
     if (watermarkEnabled && !watermarkText.trim()) {
-      setError("Enter watermark text before saving with watermarking enabled.");
+      setError(WATERMARK_TEXT_REQUIRED);
       return;
     }
 
@@ -288,7 +289,9 @@ function ManageDeck() {
               requireEmail={requireEmail}
               requirePassword={requirePassword}
               allowDownload={allowDownload}
+              accessUpgradeTier={accessControls.upgradeTier}
               canUseAccessControls={accessControls.access.state === "available"}
+              downloadUpgradeTier={downloadControls.upgradeTier}
               canUseDownloadControls={downloadControls.access.state === "available"}
               accessControlsLoading={accessControls.isLoading}
               downloadControlsLoading={downloadControls.isLoading}
@@ -324,9 +327,17 @@ function ManageDeck() {
                 text={watermarkText}
                 status={existingDeck?.watermark_status}
                 isPdf={supportsWatermark}
-                canUseWatermarking={watermarkControls.isLoading || watermarkControls.access.state === "available"}
-                onEnabledChange={setWatermarkEnabled}
-                onTextChange={setWatermarkText}
+                watermarkUpgradeTier={watermarkControls.upgradeTier}
+                controlsLoading={watermarkControls.isPending}
+                canUseWatermarking={watermarkControls.access.state === "available"}
+                onEnabledChange={(next) => {
+                  setWatermarkEnabled(next);
+                  if (!next) setError(clearWatermarkTextError);
+                }}
+                onTextChange={(next) => {
+                  setWatermarkText(next);
+                  if (next.trim()) setError(clearWatermarkTextError);
+                }}
                 onUpsell={() => {
                   setUpsellFeature("Deck watermarking");
                   setShowUpsell(true);

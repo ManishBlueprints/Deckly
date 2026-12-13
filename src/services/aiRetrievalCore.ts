@@ -208,7 +208,12 @@ const buildSnippetText = (text: string, remainingCharacters: number) => {
     };
   }
 
-  const sliced = text.slice(0, remainingCharacters).trimEnd();
+  let end = remainingCharacters;
+  const lastCodeUnit = text.charCodeAt(end - 1);
+  if (lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff) {
+    end -= 1;
+  }
+  const sliced = text.slice(0, end).trimEnd();
   return {
     snippet_text: sliced,
     truncated: sliced.length < text.length,

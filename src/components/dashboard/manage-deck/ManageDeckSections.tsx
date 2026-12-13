@@ -18,7 +18,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { TIER_CONFIG } from "../../../constants/tiers";
+import { TIER_CONFIG, type Tier } from "../../../constants/tiers";
 import { UserProfile } from "../../../types";
 import { Input } from "../../ui/input";
 import { Label } from "../../ui/label";
@@ -169,7 +169,7 @@ export function ManageDeckUploadSection({
                     : "text-ui-muted hover:text-ui-text",
                 )}
               >
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={userProfile && !config.allowInteractive ? "PRO" : undefined} />
                 INTERACTIVE
               </button>
             </div>
@@ -344,6 +344,8 @@ interface AccessSectionProps {
   requireEmail: boolean;
   requirePassword: boolean;
   allowDownload: boolean;
+  accessUpgradeTier?: Tier;
+  downloadUpgradeTier?: Tier;
   canUseAccessControls: boolean;
   canUseDownloadControls: boolean;
   accessControlsLoading?: boolean;
@@ -369,6 +371,8 @@ export function ManageDeckAccessSection({
   requireEmail,
   requirePassword,
   allowDownload,
+  accessUpgradeTier,
+  downloadUpgradeTier,
   canUseAccessControls,
   canUseDownloadControls,
   accessControlsLoading = false,
@@ -422,7 +426,7 @@ export function ManageDeckAccessSection({
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={accessUpgradeTier} />
                 Email Required
               </p>
               <p className="mt-0.5 text-xs text-ui-muted">ID authentication</p>
@@ -461,7 +465,7 @@ export function ManageDeckAccessSection({
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={accessUpgradeTier} />
                 Gate Access
               </p>
               <p className="mt-0.5 text-xs text-ui-muted">Password lock</p>
@@ -500,7 +504,7 @@ export function ManageDeckAccessSection({
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={downloadUpgradeTier} />
                 Downloads
               </p>
               <p className="mt-0.5 text-xs text-ui-muted">
@@ -548,7 +552,7 @@ export function ManageDeckAccessSection({
             </div>
             <div>
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
-                <PremiumFeatureIcon tier="PRO" />
+                <PremiumFeatureIcon tier={accessUpgradeTier} />
                 Expiration
               </p>
               <p className="mt-0.5 text-xs text-ui-muted">Duration control</p>

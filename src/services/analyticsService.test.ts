@@ -70,6 +70,20 @@ vi.mock("../utils/resilience", () => ({
 
 import { analyticsService } from "./analyticsService";
 
+it("selects the paged room RPC from the first request through the last visitor", async () => {
+  const metrics = Array.from({ length: 51 }, (_, i) => ({ visitorId: String(i), totalTime: 1 }));
+  const rpc = mocks.mockSupabase.rpc;
+  rpc.mockResolvedValueOnce({ data: { visitorMetrics: metrics.slice(0, 50), nextVisitorCursor: "49" } })
+    .mockResolvedValueOnce({ data: { visitorMetrics: metrics.slice(50), nextVisitorCursor: null } });
+  const first = await analyticsService.getDataRoomAnalyticsBundle("room");
+  expect(rpc).toHaveBeenLastCalledWith("get_data_room_analytics_bundle", { p_room_id: "room", p_after_visitor: null });
+  expect(first.visitorSignals).toHaveLength(50);
+  const last = await analyticsService.getDataRoomAnalyticsBundle("room", first.nextVisitorCursor);
+  expect(rpc).toHaveBeenLastCalledWith("get_data_room_analytics_bundle", { p_room_id: "room", p_after_visitor: "49" });
+  expect(last.visitorSignals.map(visitor => visitor.visitorId)).toEqual(["50"]);
+  expect(last.nextVisitorCursor).toBeNull();
+});
+
 describe("analyticsService ownership gates", () => {
   beforeEach(() => {
     mocks.responseQueues.clear();

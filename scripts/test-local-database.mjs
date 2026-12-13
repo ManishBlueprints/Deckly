@@ -31,6 +31,27 @@ await sql(`
   COMMIT;`);
 
 try {
+  await sql(`
+    BEGIN;
+    INSERT INTO public.admin_emails(email) VALUES ('${email}');
+    SET LOCAL ROLE authenticated;
+    SET LOCAL request.jwt.claim.sub = '${owner}';
+    DO $$
+    DECLARE recipients uuid[];
+    BEGIN
+      FOR recipients IN SELECT * FROM (VALUES (NULL::uuid[]), ('{}'::uuid[])) AS cases(ids) LOOP
+        BEGIN
+          PERFORM create_admin_broadcast(recipients, 'Test', 'Test');
+          RAISE EXCEPTION 'Accepted missing broadcast recipients';
+        EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM <> 'p_user_ids must contain at least one user' THEN RAISE; END IF;
+        END;
+      END LOOP;
+      IF create_admin_broadcast(ARRAY[auth.uid(), auth.uid()], 'Test', 'Test') IS DISTINCT FROM 1
+        THEN RAISE EXCEPTION 'Expected one broadcast per distinct recipient'; END IF;
+    END $$;
+    ROLLBACK;`);
+
   const write = (page) => `SELECT record_deck_visit('${deck}',${page},5,'parallel',null,'${room}');`;
   // Hold the first transaction open while other sessions try the same and a different slide.
   const sessions = await Promise.allSettled([

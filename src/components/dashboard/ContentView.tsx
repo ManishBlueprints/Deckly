@@ -159,9 +159,9 @@ export function ContentView() {
     <WorkspacePage
       title="Content"
       description="Manage your decks, links, and engagement."
-      summary={<SummaryLine><Circle size={9} fill="currentColor" className="text-ui-primary" /><span><strong className="font-mono font-medium text-ui-text">{decks.length}</strong> decks</span><span>·</span><span><strong className="font-mono font-medium text-ui-text">{stats?.totalViews || 0}</strong> total views</span></SummaryLine>}
+      summary={<SummaryLine><Circle size={9} fill="currentColor" className="text-ui-primary" /><span><strong className="font-mono font-medium text-ui-text">{decks.length}</strong> {decks.length === 1 ? "deck" : "decks"}</span><span>·</span><span><strong className="font-mono font-medium text-ui-text">{stats?.totalViews || 0}</strong> total views</span></SummaryLine>}
       toolbar={
-        <div className="flex flex-col gap-3 rounded-[18px] border border-ui-border bg-ui-surface p-3 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2.5">
           <MetadataSearchMenu
             filter={search.filter}
             isActive={hasActiveSearch}
@@ -187,7 +187,8 @@ export function ContentView() {
           />
           <ManageTagsButton
             onClick={() => setIsManageTagsModalOpen(true)}
-            label="Edit Tags"
+            className="h-10 w-10 rounded-md bg-ui-surface text-[13px] font-medium md:gap-2 md:px-4"
+            label="Edit tags"
           />
         </div>
       }

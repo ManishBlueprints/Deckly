@@ -1,3 +1,4 @@
+import type { Tier } from "../../../constants/tiers";
 import { captureAccessIntent } from "../../../services/featureAnalytics";
 import type { FeatureContext } from "../../../services/productAnalytics";
 import { useState, type ReactNode } from "react";
@@ -26,6 +27,8 @@ interface AccessProtectionSectionProps {
   canUseDownloadControls?: boolean;
   downloadControlsLoading?: boolean;
   onDownloadUpsell?: () => void;
+  accessUpgradeTier?: Tier;
+  downloadUpgradeTier?: Tier;
   canUseAccessControls?: boolean;
   accessControlsLoading?: boolean;
   onAccessUpsell?: () => void;
@@ -38,6 +41,7 @@ interface AccessOptionCardProps {
   checked: boolean;
   icon: ReactNode;
   title: string;
+  upgradeTier?: Tier;
   description: string;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -48,6 +52,7 @@ function AccessOptionCard({
   checked,
   icon,
   title,
+  upgradeTier,
   description,
   onChange,
   disabled = false,
@@ -77,7 +82,7 @@ function AccessOptionCard({
         </div>
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-sm font-semibold leading-tight text-ui-text">
-            <PremiumFeatureIcon tier="PRO" />
+            <PremiumFeatureIcon tier={upgradeTier} />
             {title}
           </p>
           <p className="mt-1 text-xs text-ui-muted">{description}</p>
@@ -112,6 +117,8 @@ export function AccessProtectionSection({
   canUseDownloadControls,
   downloadControlsLoading = false,
   onDownloadUpsell,
+  accessUpgradeTier,
+  downloadUpgradeTier,
   canUseAccessControls = true,
   accessControlsLoading = false,
   onAccessUpsell,
@@ -141,6 +148,7 @@ export function AccessProtectionSection({
             icon={<Mail size={18} />}
             title="Email Required"
             description="ID authentication"
+            upgradeTier={accessUpgradeTier}
             disabled={accessControlsLoading}
             onChange={(checked) => {
               captureAccessIntent(analyticsContext, "email", checked);
@@ -155,6 +163,7 @@ export function AccessProtectionSection({
             icon={<Lock size={18} />}
             title="Gate Access"
             description="Password lock"
+            upgradeTier={accessUpgradeTier}
             disabled={accessControlsLoading}
             onChange={(checked) => {
               captureAccessIntent(analyticsContext, "password", checked);
@@ -170,6 +179,7 @@ export function AccessProtectionSection({
               icon={<Download size={18} />}
               title="Downloads"
               description={allowDownload ? "Download enabled" : "Download disabled"}
+              upgradeTier={downloadUpgradeTier}
               disabled={downloadControlsLoading}
               onChange={(checked) => {
               captureAccessIntent(analyticsContext, "downloads", checked);
@@ -188,6 +198,7 @@ export function AccessProtectionSection({
             icon={<CalendarDays size={18} />}
             title="Expiration"
             description="Duration control"
+            upgradeTier={accessUpgradeTier}
             disabled={accessControlsLoading}
             onChange={(checked) => {
               captureAccessIntent(analyticsContext, "expiry", checked);

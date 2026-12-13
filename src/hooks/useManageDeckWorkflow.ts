@@ -1,3 +1,4 @@
+import { WATERMARK_TEXT_REQUIRED } from "../utils/watermarkValidation";
 import { analyticsId } from "../utils/analyticsId";
 import { captureAccessSettings } from "../services/featureAnalytics";
 import type { Dispatch, SetStateAction } from "react";
@@ -207,7 +208,7 @@ export function useManageDeckWorkflow({
     }: SubmitDeckParams) => {
       const normalizedWatermarkText = watermarkText.trim();
       if (watermarkEnabled && !normalizedWatermarkText) {
-        setError("Enter watermark text before saving with watermarking enabled.");
+        setError(WATERMARK_TEXT_REQUIRED);
         return;
       }
 

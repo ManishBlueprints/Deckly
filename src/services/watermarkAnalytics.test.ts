@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { createElement, StrictMode } from "react";
+import { createElement, StrictMode, useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WatermarkSettingsSection } from "../components/dashboard/form-sections/WatermarkSettingsSection";
@@ -13,10 +13,50 @@ const defaults = {
   analyticsContext: context, enabled: false, text: "private@example.com", isPdf: true,
   canUseWatermarking: true, onEnabledChange: vi.fn(), onTextChange: vi.fn(), onUpsell: vi.fn(),
 };
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 beforeEach(() => vi.clearAllMocks());
 
 describe("watermark intent analytics", () => {
+  it("opens an empty draft immediately and keeps the switch, input and form in sync", () => {
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    function Editor() {
+      const [enabled, setEnabled] = useState(false);
+      const [text, setText] = useState("");
+      return createElement("form", null, createElement(WatermarkSettingsSection, {
+        ...defaults, embedded: true, enabled, text, onEnabledChange: setEnabled, onTextChange: setText,
+      }));
+    }
+    const view = render(createElement(Editor));
+    const toggle = screen.getByRole("switch");
+    const form = view.container.querySelector("form")!;
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(form.checkValidity()).toBe(false);
+    expect(screen.queryByText(/before enabling/)).toBeNull();
+    fireEvent.click(screen.getByText("Watermark"));
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(form.checkValidity()).toBe(true);
+    fireEvent.click(screen.getByText("Watermark"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Confidential" } });
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(toggle);
+    expect(screen.getByDisplayValue("Confidential")).toBeTruthy();
+    expect(form.checkValidity()).toBe(true);
+    expect(mocks.capture).toHaveBeenCalledTimes(5);
+  });
+  it("ignores row and switch clicks until plan access is known", () => {
+    render(createElement(WatermarkSettingsSection, { ...defaults, embedded: true, controlsLoading: true }));
+    fireEvent.click(screen.getByText("Watermark"));
+    fireEvent.click(screen.getByRole("switch"));
+    expect(defaults.onEnabledChange).not.toHaveBeenCalled();
+    expect(mocks.capture).not.toHaveBeenCalled();
+  });
   it("captures one toggle intent per switch click and no apply event", () => {
     const view = render(createElement(WatermarkSettingsSection, defaults));
     fireEvent.click(screen.getByRole("switch"));

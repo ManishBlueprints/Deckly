@@ -364,6 +364,19 @@ describe("deckService.getDecksWithAnalytics", () => {
     ]);
     const decks = await deckService.getDecksWithAnalytics("user-1");
     expect(decks.map(deck => deck.id)).toEqual(rows.map(row => row.id));
+    expect(mocks.mockSupabase.from).toHaveBeenCalledTimes(2);
+    const [firstPage, secondPage] = mocks.mockSupabase.from.mock.results.map(result => result.value as TableChain);
+    for (const page of [firstPage, secondPage]) {
+      expect(page.order.mock.calls).toEqual([
+        ["created_at", { ascending: false }],
+        ["id", { ascending: false }],
+      ]);
+    }
+    const { created_at, id } = rows[249];
+    expect(firstPage.or).not.toHaveBeenCalled();
+    expect(secondPage.or.mock.calls).toEqual([
+      [`created_at.lt.${created_at},and(created_at.eq.${created_at},id.lt.${id})`],
+    ]);
     expect(mocks.mockSupabase.rpc).toHaveBeenCalledTimes(2);
     expect(mocks.mockSupabase.rpc).toHaveBeenLastCalledWith("get_deck_list_analytics", { p_deck_ids: ["1"] });
   });

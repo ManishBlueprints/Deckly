@@ -12,12 +12,13 @@ const job: Parameters<typeof cleanupJob>[1] = {
 
 const io = {
   deleteObject: async () => {},
-  deleteProcessingPrefix: async () => {},
+  listAllObjects: async () => [],
+  deleteObjects: async () => {},
   findCloudConvertJobsByTag: async () => [],
   deleteCloudConvertJob: async () => {},
 };
 
-function fixture(failTable = "") {
+function fixture(failTable = "", source = "source", currentSource = source) {
   const writes: URL[] = [];
   const admin = createClient("https://example.invalid", "test", {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -31,14 +32,33 @@ function fixture(failTable = "") {
           }
           return Response.json(url.pathname.endsWith("decks") ? [] : [{ id: job.id }]);
         }
-        return Response.json([{ id: "deck", file_url: "source", status: "PENDING" }]);
+        const changed = writes.length > 0;
+        return Response.json([{ id: "deck", file_url: changed ? currentSource : source,
+          content_revision: changed ? "r2" : "r1", status: "PENDING" }]);
       },
     },
   });
   return { admin, writes };
 }
 
-for (const operation of ["deleteObject", "deleteProcessingPrefix", "findCloudConvertJobsByTag", "deleteCloudConvertJob"]) {
+for (const moved of [false, true]) {
+  Deno.test(`failed r1 cleanup after pending r2 ${moved ? "moves" : "retains"} its source`, async () => {
+    const source = "owner/processing/job/source.docx";
+    const scratch = "owner/processing/job/output.pdf";
+    const { admin } = fixture("", source, moved ? "owner/processing/retry/source.docx" : source);
+    const deleted: string[] = [];
+    await cleanupJob(admin, { ...job, status: "failed", source_path: source, source_content_revision: "r1" }, {
+      ...io,
+      listAllObjects: async () => [source, scratch].map(name => ({
+        name, created_at: null, updated_at: null, metadata: null,
+      })),
+      deleteObjects: async (_, paths) => { deleted.push(...paths); },
+    });
+    if (!deleted.includes(scratch) || deleted.includes(source) !== moved) throw new Error("Incorrect source cleanup");
+  });
+}
+
+for (const operation of ["deleteObject", "deleteObjects", "findCloudConvertJobsByTag", "deleteCloudConvertJob"]) {
   Deno.test(`failed ${operation} keeps cleanup scheduled`, async () => {
     const { admin, writes } = fixture();
     const current = operation === "findCloudConvertJobsByTag" ? { ...job, status: "superseded", source_path: "old" } : job;

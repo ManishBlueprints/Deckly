@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import type { Tier } from "../../../constants/tiers";
+import { useId, useRef, useState } from "react";
 import { Droplets } from "lucide-react";
 import { Switch } from "../../ui/switch";
 import { Input } from "../../ui/input";
@@ -14,7 +15,9 @@ interface WatermarkSettingsSectionProps {
   text: string;
   status?: "disabled" | "pending" | "processing" | "ready" | "failed";
   isPdf: boolean;
+  watermarkUpgradeTier?: Tier;
   canUseWatermarking: boolean;
+  controlsLoading?: boolean;
   onEnabledChange: (enabled: boolean) => void;
   onTextChange: (text: string) => void;
   onUpsell: () => void;
@@ -29,7 +32,9 @@ export function WatermarkSettingsSection({
   text,
   status = "disabled",
   isPdf,
+  watermarkUpgradeTier,
   canUseWatermarking,
+  controlsLoading = false,
   onEnabledChange,
   onTextChange,
   onUpsell,
@@ -39,29 +44,22 @@ export function WatermarkSettingsSection({
 }: WatermarkSettingsSectionProps) {
   const [applied, setApplied] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showTextEntry, setShowTextEntry] = useState(false);
+  const switchId = useId();
+  const inputId = useId();
   const textInputRef = useRef<HTMLInputElement>(null);
+  const disabled = controlsLoading || (!isPdf && !enabled);
 
-  const requestChange = (next: boolean): boolean => {
+  const toggleWatermark = (next: boolean) => {
+    if (disabled) return;
+    productAnalytics.capture(next ? "watermark_toggle_enabled" : "watermark_toggle_disabled", analyticsContext);
     if (next && !canUseWatermarking) {
       onUpsell();
-      return false;
-    }
-    if (next && !isPdf) {
-      setError("Watermarking is currently available for PDF decks only.");
-      return false;
-    }
-    if (next && !text.trim()) {
-      setError("Enter watermark text before enabling it.");
-      setShowTextEntry(true);
-      requestAnimationFrame(() => textInputRef.current?.focus());
-      return false;
+      return;
     }
     setApplied(false);
     setError(null);
-    setShowTextEntry(next);
     onEnabledChange(next);
-    return true;
+    if (next && !text.trim()) requestAnimationFrame(() => textInputRef.current?.focus());
   };
 
   const applyPreview = () => {
@@ -69,16 +67,13 @@ export function WatermarkSettingsSection({
     const normalized = text.trim();
     if (!normalized) {
       setError("Enter the watermark text before applying it.");
+      textInputRef.current?.focus();
       return;
     }
+    if (!canUseWatermarking) return onUpsell();
     onTextChange(normalized);
-    if (!requestChange(true)) return;
+    setError(null);
     setApplied(true);
-  };
-
-  const toggleWatermark = (next: boolean) => {
-    productAnalytics.capture(next ? "watermark_toggle_enabled" : "watermark_toggle_disabled", analyticsContext);
-    return requestChange(next);
   };
 
   const statusLabel = status === "ready"
@@ -98,53 +93,56 @@ export function WatermarkSettingsSection({
         </div>
       )}
 
-      <div
+      <label
+        htmlFor={switchId}
         className={cn(
           "flex items-center justify-between gap-4 p-4 rounded-lg border transition-colors",
-          enabled ? "bg-background border-deckly-primary/50" : "bg-surface-container border-white/10",
-          !isPdf && "opacity-75",
+          enabled ? "bg-ui-primary/10 border-ui-primary/50" : "bg-ui-surface border-ui-border",
+          disabled ? "cursor-not-allowed opacity-75" : "cursor-pointer hover:border-ui-primary/40",
         )}
-        onClick={() => {
-          if (!isPdf && !enabled) return;
-          toggleWatermark(!enabled);
-        }}
       >
-        <div>
-          <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
-            <PremiumFeatureIcon tier="RAISE" />
-            Watermark enabled
-          </p>
-          <p className="mt-0.5 text-xs text-slate-500">Shown on every shared PDF page and protected download.</p>
-        </div>
+        <span>
+          <span className="flex items-center gap-1.5 text-sm font-semibold text-ui-text">
+            <PremiumFeatureIcon tier={watermarkUpgradeTier} />
+            Watermark
+          </span>
+          <span className="mt-0.5 block text-xs text-ui-muted">
+            {isPdf ? "Show text on shared PDF pages and protected downloads." : "Choose a PDF or interactive document to add a watermark."}
+          </span>
+        </span>
         <Switch
+          id={switchId}
           checked={enabled}
-          disabled={!isPdf && !enabled}
-          onClick={(event) => event.stopPropagation()}
+          disabled={disabled}
           onCheckedChange={toggleWatermark}
           aria-label={canUseWatermarking ? "Enable deck watermark" : "Enable deck watermark, available on Raise"}
         />
-      </div>
+      </label>
 
-      {(enabled || showTextEntry) && (
-        <div className="space-y-3 rounded-lg border border-white/10 bg-surface-lowest/50 p-4">
+      {enabled && (
+        <div className="space-y-3 rounded-lg border border-ui-border bg-ui-subtle p-4">
           <div className="space-y-2">
-            <Label htmlFor="watermark-text" className="text-xs font-semibold text-slate-300">Watermark text</Label>
+            <Label htmlFor={inputId} className="text-xs font-semibold text-ui-text">Watermark text (required)</Label>
             <Input
-              id="watermark-text"
+              id={inputId}
+              required
+              pattern={String.raw`.*\S.*`}
+              title="Enter watermark text before saving."
+              aria-invalid={!!error}
               ref={textInputRef}
               value={text}
               maxLength={80}
               onChange={(event) => { setApplied(false); setError(null); onTextChange(event.target.value); }}
               placeholder="Confidential — Your Company"
-              className="h-11 rounded-md border-white/10 bg-surface-lowest text-white placeholder:text-slate-500"
+              className="h-11 rounded-md border-ui-border bg-ui-surface text-ui-text placeholder:text-ui-muted"
             />
             <p className="text-right text-[11px] text-slate-500">{text.length}/80</p>
           </div>
           <div className="flex items-center justify-between gap-3">
-            <button type="button" onClick={applyPreview} className="px-3 py-2 text-xs font-semibold text-deckly-primary border border-deckly-primary/30 hover:bg-deckly-primary/10 transition-colors rounded-md">
+            <button type="button" disabled={controlsLoading || !isPdf} onClick={applyPreview} className="px-3 py-2 text-xs font-semibold text-ui-primary border border-ui-primary/30 hover:bg-ui-primary/10 transition-colors rounded-md">
               Apply watermark
             </button>
-            <span className="text-xs text-slate-500">{applied ? "Ready to save" : "Apply to preview before saving"}</span>
+            <span className="text-xs text-ui-muted">{applied ? "Ready to save" : "Save the deck to publish changes."}</span>
           </div>
           {status === "failed" && onRetry && (
             <button
@@ -160,7 +158,7 @@ export function WatermarkSettingsSection({
             </button>
           )}
           {statusLabel && <p className="text-xs text-slate-400">{statusLabel}</p>}
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-xs text-ui-destructive">{error}</p>}
         </div>
       )}
     </section>

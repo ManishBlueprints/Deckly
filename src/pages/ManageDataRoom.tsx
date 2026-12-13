@@ -1007,6 +1007,7 @@ function ManageDataRoom() {
               setExpiryEnabled={setExpiryEnabled}
               expiryDate={expiryDate}
               setExpiryDate={setExpiryDate}
+              accessUpgradeTier={accessControls.upgradeTier}
               canUseAccessControls={accessControls.access.state === "available"}
               accessControlsLoading={accessControls.isLoading}
               onAccessUpsell={() => setShowAccessUpsell(true)}
