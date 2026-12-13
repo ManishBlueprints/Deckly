@@ -11,11 +11,11 @@ const job: Parameters<typeof cleanupJob>[1] = {
 };
 
 const io = {
-  deleteObject: async () => {},
-  listAllObjects: async () => [],
-  deleteObjects: async () => {},
-  findCloudConvertJobsByTag: async () => [],
-  deleteCloudConvertJob: async () => {},
+  deleteObject: () => Promise.resolve(),
+  listAllObjects: () => Promise.resolve([]),
+  deleteObjects: () => Promise.resolve(),
+  findCloudConvertJobsByTag: () => Promise.resolve([]),
+  deleteCloudConvertJob: () => Promise.resolve(),
 };
 
 function fixture(failTable = "", source = "source", currentSource = source) {
@@ -23,18 +23,18 @@ function fixture(failTable = "", source = "source", currentSource = source) {
   const admin = createClient("https://example.invalid", "test", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
-      fetch: async (input, init) => {
+      fetch: (input, init) => {
         const url = new URL(String(input));
         if ((init as RequestInit)?.method === "PATCH") {
           writes.push(url);
           if (failTable && url.pathname.endsWith(failTable)) {
-            return Response.json({ message: "write failed" }, { status: 400 });
+            return Promise.resolve(Response.json({ message: "write failed" }, { status: 400 }));
           }
-          return Response.json(url.pathname.endsWith("decks") ? [] : [{ id: job.id }]);
+          return Promise.resolve(Response.json(url.pathname.endsWith("decks") ? [] : [{ id: job.id }]));
         }
         const changed = writes.length > 0;
-        return Response.json([{ id: "deck", file_url: changed ? currentSource : source,
-          content_revision: changed ? "r2" : "r1", status: "PENDING" }]);
+        return Promise.resolve(Response.json([{ id: "deck", file_url: changed ? currentSource : source,
+          content_revision: changed ? "r2" : "r1", status: "PENDING" }]));
       },
     },
   });
@@ -49,10 +49,13 @@ for (const moved of [false, true]) {
     const deleted: string[] = [];
     await cleanupJob(admin, { ...job, status: "failed", source_path: source, source_content_revision: "r1" }, {
       ...io,
-      listAllObjects: async () => [source, scratch].map(name => ({
+      listAllObjects: () => Promise.resolve([source, scratch].map(name => ({
         name, created_at: null, updated_at: null, metadata: null,
-      })),
-      deleteObjects: async (_, paths) => { deleted.push(...paths); },
+      }))),
+      deleteObjects: (_, paths) => {
+        deleted.push(...paths);
+        return Promise.resolve();
+      },
     });
     if (!deleted.includes(scratch) || deleted.includes(source) !== moved) throw new Error("Incorrect source cleanup");
   });
@@ -64,7 +67,7 @@ for (const operation of ["deleteObject", "deleteObjects", "findCloudConvertJobsB
     const current = operation === "findCloudConvertJobsByTag" ? { ...job, status: "superseded", source_path: "old" } : job;
     const failure = new Error("timeout");
     try {
-      await cleanupJob(admin, current, { ...io, [operation]: async () => { throw failure; } });
+      await cleanupJob(admin, current, { ...io, [operation]: () => Promise.reject(failure) });
       throw new Error("failure was ignored");
     } catch (error) {
       if (error !== failure || writes.length) throw error;
@@ -87,7 +90,7 @@ for (const table of ["decks", "document_processing_jobs"]) {
 Deno.test("changed draft is guarded and absent provider job is safe to retry", async () => {
   const { admin, writes } = fixture();
   const done = await cleanupJob(admin, { ...job, status: "failed" }, {
-    ...io, deleteCloudConvertJob: async () => { throw new CloudConvertError("gone", 404); },
+    ...io, deleteCloudConvertJob: () => Promise.reject(new CloudConvertError("gone", 404)),
   });
   if (!done || writes.length !== 2 ||
     writes[0].searchParams.get("content_revision") !== "eq.revision" ||
