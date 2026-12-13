@@ -11,7 +11,6 @@ import {
   Camera,
   Loader2,
   Check,
-  AlertTriangle,
   Sparkles,
   X,
   AlertCircle,
@@ -22,7 +21,6 @@ import {
   Lock,
   Clock3,
   Activity,
-  LogOut,
   UserPlus,
 } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -50,6 +48,7 @@ import { buildUpgradeUrl, parseUpgradeSource } from "../services/upgradeAttribut
 import { usePricingCatalog, useTierFeatureAccess } from "../hooks/useTierEntitlements";
 import type { PricingCatalog, PricingTier } from "../services/tierEntitlementService";
 import { ProfileActionCard, ProfileSectionHeader } from "../components/profile/ProfileSectionPrimitives";
+import { Button } from "../components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,6 +58,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "../components/ui/alert-dialog";
 
 const TIER_ORDER: Record<Tier, number> = {
@@ -195,7 +195,7 @@ function Profile() {
     { id: "tier", label: "Plan", icon: Crown },
     { id: "billing", label: "Billing", icon: ReceiptText },
     { id: "collaboration", label: "Team", icon: Users },
-    { id: "danger", label: "Delete", icon: Trash2 },
+    { id: "danger", label: "Account actions", icon: Trash2 },
   ];
 
   return (
@@ -262,10 +262,11 @@ function Profile() {
           </div>
 
           {/* Navigation */}
-          <nav className="no-scrollbar flex gap-1 overflow-x-auto p-2 md:flex-col md:overflow-x-visible md:p-3">
+          <nav aria-label="Profile settings" className="no-scrollbar flex gap-1 overflow-x-auto p-2 md:flex-col md:overflow-x-visible md:p-3">
             {sections.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
+                aria-current={activeSection === id ? "page" : undefined}
                 onClick={() => setActiveSection(id)}
                 className={cn(
                   "group flex shrink-0 items-center gap-2 rounded-[10px] border px-3 py-2.5 text-xs font-medium transition-colors md:gap-3 md:px-4 md:py-3 md:text-sm",
@@ -285,7 +286,7 @@ function Profile() {
         <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col">
           {/* Sticky Header */}
           <div className="sticky top-0 z-[var(--ui-layer-sticky)] flex shrink-0 items-center justify-between border-b border-ui-border bg-ui-elevated/95 px-4 py-4 backdrop-blur-md md:px-8 md:py-5">
-            <h1 className="text-[11px] font-bold uppercase tracking-[0.2em] text-ui-muted">
+            <h1 className={activeSection === "danger" ? "text-base font-semibold text-ui-text" : "text-[11px] font-bold uppercase tracking-[0.2em] text-ui-muted"}>
               {sections.find((s) => s.id === activeSection)?.label ||
                 activeSection}
             </h1>
@@ -1397,70 +1398,51 @@ function DangerSection({
   };
 
   return (
-    <div className="space-y-8">
-      <ProfileSectionHeader
-        icon={Trash2}
-        eyebrow="Account controls"
-        title="Sessions and deletion"
-        description="Manage access across your devices or permanently remove the workspace when you no longer need it."
-        tone="danger"
-      />
-
-      <ProfileActionCard
-        icon={LogOut}
-        title="Sign out everywhere"
-        description="Revoke every active session, including this device. You will need to sign in again before returning to the workspace."
-        tone="warning"
-      >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="max-w-lg text-xs leading-relaxed text-ui-muted">Use this if you signed in on a shared device or suspect that another session is still active.</p>
-          <button
-            onClick={handleSignOutAll}
-            disabled={signingOut}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[8px] border border-ui-warning bg-ui-warning px-4 text-sm font-semibold text-ui-canvas shadow-[var(--ui-shadow-control)] transition-all hover:brightness-95 disabled:opacity-50"
-          >
-            {signingOut ? <Loader2 size={15} className="animate-spin" /> : <LogOut size={15} />}
-            {signingOut ? "Signing out…" : "Revoke all sessions"}
-          </button>
-        </div>
-      </ProfileActionCard>
-
-      <ProfileActionCard
-        icon={Trash2}
-        title="Delete account"
-        description="Permanently delete your workspace, decks, links, rooms, and analytics. This cannot be reversed."
-        tone="danger"
-      >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-2 rounded-[8px] border border-ui-destructive/40 bg-ui-destructive/10 px-3 py-2.5 text-xs font-medium text-ui-destructive">
-            <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-            <span>Export anything you need before continuing.</span>
-          </div>
-          <button
-            onClick={() => setShowConfirm(true)}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[8px] border border-ui-destructive bg-ui-destructive px-4 text-sm font-semibold text-ui-canvas shadow-[var(--ui-shadow-control)] transition-all hover:brightness-95"
-          >
-            <Trash2 size={15} /> Delete account
-          </button>
-        </div>
-      </ProfileActionCard>
-
       <AlertDialog
         open={showConfirm}
         onOpenChange={(open) => {
           if (deleting) return;
           setShowConfirm(open);
-          if (!open) setConfirmText("");
+          if (!open) {
+            setConfirmText("");
+            setDeleteError(null);
+          }
         }}
       >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-md bg-ui-destructive/10 text-ui-destructive">
-              <Trash2 size={20} aria-hidden="true" />
+        <div className="mx-auto max-w-3xl divide-y divide-ui-border">
+          <section className="grid gap-3 pb-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-6">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-ui-text">Sessions</h2>
+              <p className="max-w-md text-sm leading-relaxed text-ui-muted">
+                Sign out on every device, including this one. You can sign back in at any time.
+              </p>
             </div>
+            <Button type="button" variant="outline" size="sm" className="min-h-10 justify-self-start"
+              onClick={handleSignOutAll} disabled={signingOut}>
+              {signingOut && <Loader2 className="animate-spin" aria-hidden="true" />}
+              {signingOut ? "Signing out…" : "Sign out everywhere"}
+            </Button>
+          </section>
+
+          <section className="grid gap-3 py-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-6">
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-ui-text">Delete account</h2>
+              <p className="max-w-md text-sm leading-relaxed text-ui-muted">
+                Permanently delete your workspace, decks, links, rooms, and analytics. Export anything you want to keep first.
+              </p>
+            </div>
+            <AlertDialogTrigger asChild>
+              <Button type="button" variant="outline" size="sm" className="min-h-10 justify-self-start">
+                Delete account
+              </Button>
+            </AlertDialogTrigger>
+          </section>
+        </div>
+        <AlertDialogContent className="sm:max-w-md">
+          <AlertDialogHeader>
             <AlertDialogTitle>Delete account?</AlertDialogTitle>
             <AlertDialogDescription>
-              Your workspace, decks, links, and analytics will be permanently deleted. This action cannot be undone.
+              Your workspace, decks, links, rooms, and analytics will be permanently deleted. This action cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-2">
@@ -1474,7 +1456,6 @@ function DangerSection({
               disabled={deleting}
               autoComplete="off"
               className="h-11 w-full rounded-md border border-ui-border bg-ui-surface px-3.5 text-sm text-ui-text outline-none placeholder:text-ui-muted focus:border-ui-destructive focus:ring-2 focus:ring-ui-destructive/15 disabled:opacity-60"
-              placeholder="DELETE"
             />
             {deleteError ? <p role="alert" className="rounded-md border border-ui-destructive/20 bg-ui-destructive/10 px-3 py-2 text-sm text-ui-destructive">{deleteError}</p> : null}
           </div>
@@ -1493,7 +1474,6 @@ function DangerSection({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
   );
 }
 

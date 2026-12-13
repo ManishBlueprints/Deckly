@@ -60,7 +60,7 @@ export const SavedRoomRow = memo(function SavedRoomRow({
     room.data_room_id || undefined,
     session?.user?.id,
   );
-  const saveNoteMutation = useSaveDataRoomNoteMutation(session?.user?.id);
+  const saveNoteMutation = useSaveDataRoomNoteMutation(session?.user?.id, room.data_room_id);
 
   const unsaveMutation = useMutation({
     mutationFn: async () => {
@@ -165,10 +165,7 @@ export const SavedRoomRow = memo(function SavedRoomRow({
 
     setIsSavingNote(true);
     try {
-      await saveNoteMutation.mutateAsync({
-        dataRoomId: room.data_room_id,
-        content: note,
-      });
+      await saveNoteMutation.mutateAsync({ content: note });
       saveJustCompletedRef.current = true;
     } catch (err) {
       toast.error("Failed to save note", {

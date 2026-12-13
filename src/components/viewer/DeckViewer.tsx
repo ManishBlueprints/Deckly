@@ -12,6 +12,7 @@ import {
 } from "../../utils/viewerDimensions";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import { DeckWatermark } from "./DeckWatermark";
+import { ViewerPageControls, type ViewerPageNavigation } from "./ViewerPageControls";
 
 // Set up PDF.js worker
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -21,6 +22,7 @@ interface DeckViewerProps {
   isOwner?: boolean;
   dataRoomId?: string;
   viewerEmail?: string;
+  pageNavigation?: ViewerPageNavigation;
 }
 
 interface PdfDocument {
@@ -38,6 +40,7 @@ function DeckViewer({
   isOwner = false,
   dataRoomId,
   viewerEmail,
+  pageNavigation,
 }: DeckViewerProps) {
   const [numPages, setNumPages] = useState<number | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
@@ -110,10 +113,17 @@ function DeckViewer({
     }
   }, [numPages]);
 
-  // Set up keyboard controls with stable callbacks
-  useKeyboardControls(goToPrevPage, goToNextPage);
+  const isPdf = !deck.file_type || deck.file_type === "pdf";
+  const onPageChange = pageNavigation?.onPageChange;
+  useEffect(() => {
+    onPageChange?.(pageNumber, isPdf ? numPages ?? 0 : 0);
+  }, [isPdf, numPages, onPageChange, pageNumber]);
 
   const handleNavigationClick = (direction: "prev" | "next") => {
+    if (pageNavigation && direction === "prev" && pageNumber === 1) {
+      if (numPages) pageNavigation.onPreviousDocumentRequest?.();
+      return;
+    }
     trackCurrentPage();
     if (direction === "next") {
       goToNextPage();
@@ -121,6 +131,12 @@ function DeckViewer({
       goToPrevPage();
     }
   };
+
+  useKeyboardControls(
+    pageNavigation ? () => handleNavigationClick("prev") : goToPrevPage,
+    goToNextPage,
+    !pageNavigation?.paused,
+  );
 
   const dimensions = useMemo(() => {
     if (!containerWidth || !containerHeight || !pageAspectRatio) {
@@ -134,14 +150,13 @@ function DeckViewer({
     );
   }, [containerHeight, containerWidth, pageAspectRatio]);
 
-  const isPdf = !deck.file_type || deck.file_type === "pdf";
   const officeEmbedUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(deck.file_url)}`;
 
   return (
-    <div className="flex flex-col h-full bg-[#0d0f14] overflow-hidden">
+    <div className={pageNavigation ? "flex h-full flex-col overflow-hidden bg-ui-canvas" : "flex flex-col h-full bg-[#0d0f14] overflow-hidden"}>
       <div
         ref={containerRef}
-        className="flex-1 relative flex items-center justify-center p-4 md:p-8 pb-8 md:pb-12 overflow-hidden"
+        className={pageNavigation ? "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 sm:p-4" : "flex-1 relative flex items-center justify-center p-4 md:p-8 pb-8 md:pb-12 overflow-hidden"}
       >
         {isPdf ? (
           <AnimatePresence mode="wait">
@@ -160,7 +175,9 @@ function DeckViewer({
                 touchAction: "pan-y",
               }}
               className={`relative rounded-sm flex items-center justify-center overflow-hidden ${
-                dimensions.width > 0 ? "bg-white shadow-2xl" : "bg-transparent"
+                dimensions.width > 0
+                  ? pageNavigation ? "bg-white ring-1 ring-ui-border/70 shadow-[var(--ui-shadow-control)]" : "bg-white shadow-2xl"
+                  : "bg-transparent"
               }`}
             >
               <Document
@@ -195,7 +212,8 @@ function DeckViewer({
           </AnimatePresence>
         ) : (
           /* Office Viewer Embed for DOCX, PPTX, XLSX */
-          <div className="w-full h-full max-w-6xl mx-auto bg-white rounded-2xl shadow-2xl overflow-hidden border border-white/10">
+          <div className={`mx-auto h-full w-full max-w-6xl overflow-hidden rounded-2xl border bg-white ${pageNavigation
+            ? "border-ui-border shadow-[var(--ui-shadow-control)]" : "border-white/10 shadow-2xl"}`}>
             <iframe
               src={officeEmbedUrl}
               className="w-full h-full border-none"
@@ -205,7 +223,7 @@ function DeckViewer({
         )}
 
         {/* Navigation Overlays & Visual Arrows (Only for PDF) */}
-        {isPdf && (
+        {isPdf && !pageNavigation && (
           <div className="absolute inset-0 z-30 flex pointer-events-none">
             <div
               className="flex-1 cursor-pointer group/nav overflow-hidden pointer-events-auto relative"
@@ -229,7 +247,12 @@ function DeckViewer({
         )}
       </div>
 
-      {isPdf && (
+      {isPdf && pageNavigation && (
+        <ViewerPageControls page={pageNumber} total={numPages ?? 0}
+          canGoToPreviousDocument={!!pageNavigation.onPreviousDocumentRequest}
+          onPrevious={() => handleNavigationClick("prev")} onNext={() => handleNavigationClick("next")} />
+      )}
+      {isPdf && !pageNavigation && (
         <footer className="h-16 md:h-20 bg-black/40 backdrop-blur-xl border-t border-white/5 flex items-center justify-center relative z-10 px-6">
           <div className="px-4 py-1.5 md:px-5 md:py-2 bg-white/5 rounded-full border border-white/5 text-slate-300 text-xs md:text-sm font-bold tracking-widest uppercase">
             {pageNumber} <span className="text-slate-600 mx-2">/</span>{" "}

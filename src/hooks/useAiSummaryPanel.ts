@@ -1,6 +1,6 @@
 import { analyticsId } from "../utils/analyticsId";
 import { productAnalytics, type AnalyticsSourceSurface } from "../services/productAnalytics";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   aiSummaryService,
@@ -141,6 +141,15 @@ export function useAiSummaryPanel({
   const [summaryNoticeTone, setSummaryNoticeTone] =
     useState<AiSummaryPanelState["summaryNoticeTone"]>("default");
   const activeRequestKeyRef = useRef<string | null>(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      activeRequestKeyRef.current = null;
+    };
+  }, []);
 
   const failedSummaryScope = useRef<string | null>(null);
   const failedChatScope = useRef<string | null>(null);
@@ -174,8 +183,10 @@ export function useAiSummaryPanel({
     });
 
     activeRequestKeyRef.current = requestId;
+    setSummaryResult(null);
     setChatMessages([]);
     setChatInputValue("");
+    setIsChatLoading(false);
     setIsSummaryLoading(true);
     setSummaryNotice(null);
     setSummaryNoticeTone("default");
@@ -208,6 +219,7 @@ export function useAiSummaryPanel({
       }
       return result;
     } catch (error) {
+      const status = (error as { status?: number } | null)?.status;
       analyticsService.trackAiSummaryResolved({
         scope_type: scope.scope_type,
         scope_id: scope.scope_id,
@@ -215,7 +227,9 @@ export function useAiSummaryPanel({
         source_surface: sourceSurface, plan: tier, request_id: requestId,
         auth_state: isGuest ? "guest" : "signed_in",
         status: "error",
-        failure_code: "summary_failed",
+        failure_code: status === 403 || status === 404
+          ? "summary_unavailable"
+          : status === 401 ? "summary_requires_auth" : "summary_failed",
         error_message: error instanceof Error ? error.message : String(error),
       });
       if (activeRequestKeyRef.current !== requestId) return null;
@@ -239,6 +253,8 @@ export function useAiSummaryPanel({
     }
 
     const chatRequestId = analyticsId();
+    const summaryRequestId = activeRequestKeyRef.current;
+    const isCurrentChat = () => mounted.current && activeRequestKeyRef.current === summaryRequestId;
     const chatScopeKey = `${activeScope.scope_type}:${activeScope.scope_id}`;
     if (failedChatScope.current === chatScopeKey) productAnalytics.capture("ai_summary_chat_retry_clicked", { source_surface: sourceSurface, scope_type: activeScope.scope_type, scope_id: activeScope.scope_id, plan: tier });
     analyticsService.trackAiSummaryChatSubmitted({
@@ -270,15 +286,6 @@ export function useAiSummaryPanel({
         summary_text: getSummaryText(summaryResult),
       });
 
-      if (Array.isArray(result.messages) && result.messages.length > 0) {
-        const assistantMessage = [...result.messages].reverse().find((message) => message.role === "assistant");
-        if (assistantMessage) {
-          setChatMessages((prev) => [...prev, assistantMessage]);
-        }
-      } else if (result.assistant_message) {
-        setChatMessages((prev) => [...prev, result.assistant_message as AiSummaryChatMessage]);
-      }
-
       analyticsService.trackAiSummaryChatResolved({
         scope_type: activeScope.scope_type,
         scope_id: activeScope.scope_id,
@@ -289,15 +296,14 @@ export function useAiSummaryPanel({
         session_id: result.session_id,
         message_count: Array.isArray(result.messages) ? result.messages.length : null,
       });
+      if (!isCurrentChat()) return;
+
+      const assistantMessage = Array.isArray(result.messages) && result.messages.length > 0
+        ? [...result.messages].reverse().find(message => message.role === "assistant")
+        : result.assistant_message;
+      if (assistantMessage) setChatMessages(prev => [...prev, assistantMessage]);
     } catch (error) {
-      failedChatScope.current = chatScopeKey;
       const status = (error as { status?: number } | null)?.status;
-      setChatMessages((prev) => prev.filter((message) => message.id !== userMessageId));
-      setChatInputValue(question);
-      setSummaryNotice(null);
-      setSummaryNoticeTone("default");
-      console.error("AI summary chat failed", error);
-      toast.error("Deckly AI could not answer right now. Please try again.");
       analyticsService.trackAiSummaryChatResolved({
         scope_type: activeScope.scope_type,
         scope_id: activeScope.scope_id,
@@ -307,6 +313,14 @@ export function useAiSummaryPanel({
         status: status === 401 || status === 403 ? "auth_required" : "error",
         error_message: error instanceof Error ? error.message : String(error),
       });
+      if (!isCurrentChat()) return;
+      failedChatScope.current = chatScopeKey;
+      setChatMessages((prev) => prev.filter((message) => message.id !== userMessageId));
+      setChatInputValue(question);
+      setSummaryNotice(null);
+      setSummaryNoticeTone("default");
+      console.error("AI summary chat failed", error);
+      toast.error("Deckly AI could not answer right now. Please try again.");
       if (status === 401 || status === 403) {
         analyticsService.trackAiSummaryAuthPrompt({
           scope_type: activeScope.scope_type,
@@ -319,7 +333,7 @@ export function useAiSummaryPanel({
         onRequireAuth();
       }
     } finally {
-      setIsChatLoading(false);
+      if (isCurrentChat()) setIsChatLoading(false);
     }
   }, [activeScope, chatInputValue, isGuest, onRequireAuth, summaryResult, tier, sourceSurface]);
 

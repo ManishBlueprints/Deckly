@@ -2,13 +2,13 @@ export const AI_PROVIDER_NAME = "openrouter";
 export const AI_CHAT_COMPLETIONS_URL =
   "https://openrouter.ai/api/v1/chat/completions";
 
-export const AI_SUMMARY_MODEL_IDENTIFIER = "google/gemma-4-26b-a4b-it:free";
+export const AI_SUMMARY_MODEL_IDENTIFIER = "nvidia/nemotron-3.5-super-vl:free";
 export const AI_SUMMARY_MODEL_VERSION =
-  "summary-openrouter-gemma-4-26b-a4b-it-free-v1";
+  "summary-openrouter-nemotron-3.5-super-vl-free-v2";
 
-export const AI_CHAT_MODEL_IDENTIFIER = "nvidia/nemotron-3-nano-30b-a3b:free";
+export const AI_CHAT_MODEL_IDENTIFIER = "nvidia/nemotron-3.5-super-vl:free";
 export const AI_CHAT_MODEL_VERSION =
-  "chat-openrouter-nemotron-3-nano-30b-a3b-free-v1";
+  "chat-openrouter-nemotron-3.5-super-vl-free-v2";
 
 export const AI_EMBEDDING_MODEL_IDENTIFIER =
   "nvidia/llama-nemotron-embed-vl-1b-v2:free";

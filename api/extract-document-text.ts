@@ -12,6 +12,7 @@ if (typeof (globalThis as Record<string, unknown>).Path2D === "undefined") {
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { AiScopeDocumentRecord, AiScopeReference } from "../src/services/aiScopeResolutionBuilder.ts";
+import { DeckSummaryAccessError } from "../src/services/deckSummaryAccessError.ts";
 
 const stripTrailingSlash = (value: string): string => value.replace(/\/+$/, "");
 const isUrl = (value: string): boolean => /^https?:\/\//i.test(value);
@@ -812,7 +813,7 @@ const resolveRecordsForScope = async (
     const { data, error } = await query.maybeSingle();
     if (error) throw error;
     if (!data) {
-      throw new Error(userId ? "Deck scope not found." : "Public deck scope not found.");
+      throw new DeckSummaryAccessError();
     }
 
     logExtraction("resolve_scope_records_completed", {
@@ -1031,6 +1032,9 @@ export async function POST(request: Request) {
 
     return json(result);
   } catch (error) {
+    if (error instanceof DeckSummaryAccessError) {
+      return json({ error: true, code: "DECK_SCOPE_UNAVAILABLE", message: error.message }, 404);
+    }
     const formattedError = formatUnknownError(error);
     logExtraction("request_failed", {
       error: formattedError,
