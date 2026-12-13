@@ -64,11 +64,11 @@ export function ContentView() {
       }
 
       if (deletionPending) {
-        console.warn(`Deck [${deck.id}] is hidden while database deletion is retried.`, cleanupError);
+        console.warn("Deck is hidden while database deletion is retried.", { deckId: deck.id, error: cleanupError });
       }
 
       if (!assetsDeleted) {
-        console.warn(`Deck removed from UI but storage cleanup failed for deck [${deck.id}].`, cleanupError);
+        console.warn("Deck removed from UI but storage cleanup failed.", { deckId: deck.id, error: cleanupError });
       }
 
       // Invalidate queries to trigger refetch

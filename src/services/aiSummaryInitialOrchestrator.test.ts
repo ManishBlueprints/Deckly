@@ -6,7 +6,7 @@ import {
   type AiSummaryGenerateInput,
   type AiSummaryProviderResult,
 } from "./aiSummaryInitialOrchestrator";
-import type { AiScopeResolution } from "./aiScopeResolutionBuilder";
+import { buildAiScopeResolution, type AiScopeResolution } from "./aiScopeResolutionBuilder";
 import type { AiSummaryCacheLookupResult } from "./aiSummaryCacheService";
 import type { AiSummaryCacheWriteInput } from "./aiSummaryCacheCore";
 
@@ -61,6 +61,111 @@ const createCacheLookup = (
 });
 
 describe("aiSummaryInitialOrchestrator", () => {
+  it("charges a private room deck summary to the requesting reader and keeps cached reopens free", async () => {
+    const used = new Map<string, number>();
+    const cached = new Map<string, AiSummaryCacheLookupResult>();
+    const generateSummary = vi.fn(async () => ({ summary_text: "Fresh room summary" }));
+    const writeCache = vi.fn(async (input: AiSummaryCacheWriteInput) => {
+      if (input.generated_by) {
+        used.set(input.generated_by, (used.get(input.generated_by) ?? 0) + 1);
+      }
+      const result = createCacheLookup({
+        state: "cached",
+        cached_reopen: true,
+        summary_text: input.summary_text,
+      });
+      cached.set(input.scope_id, result);
+      return result;
+    });
+    const orchestrator = createAiSummaryInitialOrchestrator({
+      resolveScope: async ({ scope_id }) => createResolution({ scope_id }),
+      lookupCache: async ({ scope_id }) => cached.get(scope_id) ?? createCacheLookup(),
+      claimCache: async () => true,
+      writeCache,
+      getUsageCount: async actor => actor.type === "signed_in" ? used.get(actor.user_id) ?? 0 : 0,
+      generateSummary,
+    });
+    const request = {
+      scope_type: "deck",
+      scope_id: "owners-private-deck",
+      actor: { type: "signed_in", user_id: "reader", tier: "FREE", aiCreditsPerDay: 1 },
+      now: new Date("2026-12-14T00:00:00Z"),
+    } as const;
+
+    expect(await orchestrator.summarize(request)).toMatchObject({
+      status: "completed",
+      usage: { usage_count: 1 },
+      cache: { cached_reopen: false },
+    });
+    expect(writeCache).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      scope_id: request.scope_id,
+      status: "ready",
+      generated_by: "reader",
+    }));
+    expect(await orchestrator.summarize(request)).toMatchObject({
+      status: "cached",
+      usage: { usage_count: 1, quota: { chargeable: false } },
+      cache: { cached_reopen: true },
+    });
+    expect(await orchestrator.summarize({ ...request, scope_id: "another-deck" })).toMatchObject({
+      status: "quota_limited",
+    });
+    const owner = { ...request.actor, user_id: "owner" };
+    expect(await orchestrator.summarize({ ...request, actor: owner })).toMatchObject({
+      status: "cached",
+      usage: { usage_count: 0, quota: { chargeable: false } },
+    });
+    expect(generateSummary).toHaveBeenCalledOnce();
+    expect(writeCache).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("visits all 34 scanned pages in order and reports any lost pages (partial=%s)", async partial => {
+    const resolution = await buildAiScopeResolution({ scope_type: "deck", scope_id: "scanned", scope_label: "Scanned PDF" }, [{
+      id: "scanned",
+      user_id: "owner",
+      title: "Scanned PDF",
+      file_type: "pdf",
+      page_count: 34,
+      pages: Array.from({ length: 34 }, (_, index) => {
+        const page = 34 - index;
+        return { page_number: page, image_url: `owner/deck-images/scan/page-${page}.webp` };
+      }).filter(page => !partial || page.page_number !== 34),
+    }]);
+    expect(resolution.content_hash).toBeTruthy();
+    const generateSummary = vi.fn(async (input: AiSummaryGenerateInput) => {
+      if (input.mode === "aggregate") return { summary_text: "Combined scan summary" };
+      if (partial && input.pages?.[0]?.page_number === 11) throw new Error("Provider failed");
+      return { summary_text: `Findings from page ${input.pages?.[0]?.page_number}` };
+    });
+    const writeCache = vi.fn(async (_input: AiSummaryCacheWriteInput) => createCacheLookup());
+    const orchestrator = createAiSummaryInitialOrchestrator({
+      resolveScope: async () => resolution,
+      lookupCache: async () => createCacheLookup(),
+      claimCache: async () => true,
+      writeCache,
+      getUsageCount: async () => 0,
+      generateSummary,
+    });
+
+    const result = await orchestrator.summarize({
+      scope_type: "deck", scope_id: "scanned", actor: { type: "guest", ip_address: "192.0.2.1" },
+    });
+
+    const calls = generateSummary.mock.calls.map(([input]) => input);
+    const batches = calls.filter(input => input.scan_batch).map(input => input.pages?.map(page => page.page_number));
+    expect(batches.map(batch => batch?.length)).toEqual([10, 10, 10, partial ? 3 : 4]);
+    expect(batches.flat()).toEqual(Array.from({ length: partial ? 33 : 34 }, (_, index) => index + 1));
+    expect(calls.at(-1)?.mode).toBe("aggregate");
+    expect(calls.at(-1)?.pages).toBeUndefined();
+    expect(result.summary_text).toBe("Combined scan summary");
+    expect(result.partial_data).toBe(partial);
+    expect(result.metadata.summary_metadata.scan_missing_pages).toEqual(partial ? ["11–20", "34"] : []);
+    expect(writeCache).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      status: "ready",
+      summary_metadata: result.metadata.summary_metadata,
+    }));
+  });
+
   it("reuses an exact cache hit without generating a new summary", async () => {
     const resolveScope = vi.fn(async () => createResolution());
     const lookupCache = vi.fn(async () =>
@@ -451,7 +556,7 @@ describe("aiSummaryInitialOrchestrator", () => {
     );
   });
 
-  it("keeps completed summaries ready when usage recording fails", async () => {
+  it("keeps completed guest summaries ready when usage recording fails", async () => {
     const writeCache = vi.fn().mockResolvedValue(
       createCacheLookup({
         state: "cached",
@@ -496,9 +601,8 @@ describe("aiSummaryInitialOrchestrator", () => {
           scope_type: "deck",
           scope_id: "deck-1",
           actor: {
-            type: "signed_in",
-            user_id: "user-1",
-            tier: "PRO",
+            type: "guest",
+            ip_address: "192.0.2.1",
           },
           now: new Date("2026-05-02T12:00:00.000Z"),
         }),
@@ -518,7 +622,7 @@ describe("aiSummaryInitialOrchestrator", () => {
       expect(errorSpy).toHaveBeenCalledWith(
         "Failed to record AI summary usage.",
         expect.objectContaining({
-          actorType: "signed_in",
+          actorType: "guest",
           scopeType: "deck",
           scopeId: "deck-1",
         }),

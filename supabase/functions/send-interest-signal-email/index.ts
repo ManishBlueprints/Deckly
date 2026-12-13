@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { escape as escapeHtml } from "@std/html/entities";
 
 const MAX_ATTEMPTS = 5;
 
@@ -32,14 +33,6 @@ const jsonResponse = (body: Record<string, unknown>, status = 200) =>
     status,
     headers: { "Content-Type": "application/json" },
   });
-
-const escapeHtml = (value: string) =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 
 const cleanHeaderText = (value: string) =>
   value.replace(/[\r\n]/g, " ").trim().slice(0, 120);

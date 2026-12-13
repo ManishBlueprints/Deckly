@@ -1,7 +1,13 @@
 {
   "version": "5",
   "specifiers": {
+    "jsr:@std/html@1.0.7": "1.0.7",
     "npm:@supabase/supabase-js@2.112.3": "2.112.3"
+  },
+  "jsr": {
+    "@std/html@1.0.7": {
+      "integrity": "175c818905a6e75743c69c251395e273d82698e58cfe7dd76268d70e28b8d8fe"
+    }
   },
   "npm": {
     "@supabase/auth-js@2.112.3": {
@@ -59,6 +65,7 @@
   "workspace": {
     "dependencies": [
       "jsr:@std/encoding@0.224.3",
+      "jsr:@std/html@1.0.7",
       "jsr:@std/http@0.224.5",
       "npm:@supabase/supabase-js@2.112.3"
     ]

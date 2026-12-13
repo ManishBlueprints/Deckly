@@ -2,9 +2,12 @@ import { buildSummaryPrompt, chatInstructions, summaryInstructions } from "./pro
 import { buildDeckChatEvidence } from "./deckChatEvidence.ts";
 import { withFreeModelFallback } from "./modelFallback.ts";
 import { chatReplyFormat, parseChatReply } from "./chatReply.ts";
+import { presignGetUrl } from "../_shared/r2.ts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DeckSummaryAccessError } from "../../../src/services/deckSummaryAccessError.ts";
+import { resolveRoomDeckForAi } from "../../../src/services/aiRoomDeckAccess.ts";
 import {
+  AI_SUMMARY_IMAGE_BATCH_SIZE,
   type AiScopeDocumentRecord,
   type AiScopeReference,
   type AiScopeResolution,
@@ -530,24 +533,13 @@ const getScopeResolutionFromPublicDeck = async (
     throw new DeckSummaryAccessError();
   }
 
-  return buildAiScopeResolution(
-    {
-      scope_type: "deck",
-      scope_id: scopeId,
-      scope_label: String((data as AiScopeDocumentRecord).title ?? "Untitled"),
-    },
-    [
-      {
-        ...(data as AiScopeDocumentRecord),
-        deck_id: String(
-          (data as AiScopeDocumentRecord).deck_id ??
-            (data as AiScopeDocumentRecord).id,
-        ),
-        title: String((data as AiScopeDocumentRecord).title ?? "Untitled"),
-      },
-    ],
-  );
+  return buildDeckAiScope(data as AiScopeDocumentRecord);
 };
+
+const buildDeckAiScope = (deck: AiScopeDocumentRecord) => buildAiScopeResolution(
+  { scope_type: "deck", scope_id: deck.id, scope_label: deck.title ?? "Untitled" },
+  [{ ...deck, deck_id: deck.id, title: deck.title ?? "Untitled" }],
+);
 
 const resolveSignedInScope = async (
   supabaseClient: SupabaseClient,
@@ -562,25 +554,7 @@ const resolveSignedInScope = async (
     );
     if (!data) throw new DeckSummaryAccessError();
 
-    return buildAiScopeResolution(
-      {
-        scope_type: "deck",
-        scope_id: reference.scope_id,
-        scope_label: String(
-          (data as AiScopeDocumentRecord).title ?? "Untitled",
-        ),
-      },
-      [
-        {
-          ...(data as AiScopeDocumentRecord),
-          deck_id: String(
-            (data as AiScopeDocumentRecord).deck_id ??
-              (data as AiScopeDocumentRecord).id,
-          ),
-          title: String((data as AiScopeDocumentRecord).title ?? "Untitled"),
-        },
-      ],
-    );
+    return buildDeckAiScope(data as AiScopeDocumentRecord);
   }
 
   if (reference.scope_type === "folder") {
@@ -677,37 +651,6 @@ const authorizeScopeAccess = async (
 
   if (error) throw error;
   return Boolean(data);
-};
-
-const getOwnedIds = async (
-  supabaseClient: SupabaseClient,
-  table: "decks" | "data_rooms" | "data_room_folders",
-  userId: string,
-): Promise<string[]> => {
-  if (table === "decks") {
-    const { data, error } = await supabaseClient
-      .from("decks")
-      .select("id")
-      .eq("user_id", userId);
-    if (error) throw error;
-    return (data ?? []).map((row) => String((row as { id: string }).id));
-  }
-
-  if (table === "data_rooms") {
-    const { data, error } = await supabaseClient
-      .from("data_rooms")
-      .select("id")
-      .eq("user_id", userId);
-    if (error) throw error;
-    return (data ?? []).map((row) => String((row as { id: string }).id));
-  }
-
-  const { data, error } = await supabaseClient
-    .from("data_room_folders")
-    .select("id, data_rooms!inner(user_id)")
-    .eq("data_rooms.user_id", userId);
-  if (error) throw error;
-  return (data ?? []).map((row) => String((row as { id: string }).id));
 };
 
 const getGuestSummaryUsageCount = async (
@@ -910,28 +853,6 @@ const createChatService = (supabaseClient: SupabaseClient) =>
     },
   });
 
-const countSummaryRowsForOwnedScopes = async (
-  supabaseClient: SupabaseClient,
-  scopeType: "deck" | "folder" | "data_room",
-  scopeIds: string[],
-  windowStartIso: string,
-  nowIso: string,
-): Promise<number> => {
-  if (scopeIds.length === 0) return 0;
-
-  const { count, error } = await supabaseClient
-    .from("ai_summary_cache")
-    .select("id", { count: "exact", head: true })
-    .eq("scope_type", scopeType)
-    .in("scope_id", scopeIds)
-    .in("status", ["ready", "no_content"])
-    .gte("generated_at", windowStartIso)
-    .lte("generated_at", nowIso);
-
-  if (error) throw error;
-  return count ?? 0;
-};
-
 const getSignedInUsageCount = async (
   supabaseClient: SupabaseClient,
   userId: string,
@@ -940,37 +861,15 @@ const getSignedInUsageCount = async (
   const windowStart = new Date(
     now.getTime() - AI_SUMMARY_QUOTA_WINDOW_HOURS * 60 * 60 * 1000,
   );
-  const [deckIds, folderIds, roomIds] = await Promise.all([
-    getOwnedIds(supabaseClient, "decks", userId),
-    getOwnedIds(supabaseClient, "data_room_folders", userId),
-    getOwnedIds(supabaseClient, "data_rooms", userId),
-  ]);
+  const { count, error } = await supabaseClient
+    .from("ai_signed_in_summary_usage")
+    .select("user_id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .gte("consumed_at", windowStart.toISOString())
+    .lte("consumed_at", now.toISOString());
 
-  const [deckCount, folderCount, roomCount] = await Promise.all([
-    countSummaryRowsForOwnedScopes(
-      supabaseClient,
-      "deck",
-      deckIds,
-      windowStart.toISOString(),
-      now.toISOString(),
-    ),
-    countSummaryRowsForOwnedScopes(
-      supabaseClient,
-      "folder",
-      folderIds,
-      windowStart.toISOString(),
-      now.toISOString(),
-    ),
-    countSummaryRowsForOwnedScopes(
-      supabaseClient,
-      "data_room",
-      roomIds,
-      windowStart.toISOString(),
-      now.toISOString(),
-    ),
-  ]);
-
-  return deckCount + folderCount + roomCount;
+  if (error) throw error;
+  return count ?? 0;
 };
 
 const callOpenAiSummary = async (
@@ -980,20 +879,21 @@ const callOpenAiSummary = async (
     mode: input.mode,
     label: input.source_title ?? input.scope.scope_label ?? input.scope.scope_id,
     content: input.content,
+    scanBatch: input.scan_batch,
   });
 
   let userContent: AiProviderMessageContent = userPrompt;
 
-  const inputWithPages = input as AiSummaryGenerateInput & { pages?: Array<{ image_url?: string }> };
-  let validPages = (inputWithPages.pages || []).filter(p => p.image_url && (p.image_url.startsWith("http://") || p.image_url.startsWith("https://")));
+  let validPages = (input.pages ?? []).filter(page => page.image_url &&
+    (input.scan_batch || /^https?:\/\//i.test(page.image_url)));
 
-  const MAX_IMAGES = 10;
+  const MAX_IMAGES = AI_SUMMARY_IMAGE_BATCH_SIZE;
   if (input.scope.scope_type !== "deck") {
     if (validPages.length > 0) {
       console.log(`[AI-SUMMARY] Dropping ${validPages.length} images for non-deck scope '${input.scope.scope_type}'`);
     }
     validPages = [];
-  } else if (validPages.length > MAX_IMAGES) {
+  } else if (!input.scan_batch && validPages.length > MAX_IMAGES) {
     const originalCount = validPages.length;
     // Strip first and last page as they are usually title/contact slides
     const middlePages = validPages.slice(1, validPages.length - 1);
@@ -1012,12 +912,18 @@ const callOpenAiSummary = async (
   }
 
   if (validPages.length > 0) {
+    const images = await Promise.all(validPages.map(async page => {
+      const url = page.image_url!;
+      return {
+        type: "image_url" as const,
+        image_url: { url: /^https?:\/\//i.test(url) ? url : await presignGetUrl("decks", url, 900) },
+      };
+    }));
     userContent = [
       { type: "text", text: userPrompt },
-      ...validPages.map(p => ({
-        type: "image_url" as const,
-        image_url: { url: p.image_url! }
-      }))
+      ...images.flatMap((image, index) => input.scan_batch
+        ? [{ type: "text" as const, text: `Page ${validPages[index].page_number}` }, image]
+        : [image]),
     ];
   }
 
@@ -1126,6 +1032,18 @@ Deno.serve(async (request: Request) => {
       );
     }
 
+    let roomDeck: AiScopeDocumentRecord | undefined;
+    if (scopeType === "deck" && body.room_access !== undefined) {
+      const url = Deno.env.get("SUPABASE_URL");
+      const key = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY");
+      if (!url || !key) throw new Error("Missing Supabase viewer credentials.");
+      const authorization = request.headers.get("Authorization");
+      const viewerClient = createClient(url, key, {
+        global: authorization ? { headers: { Authorization: authorization } } : undefined,
+      });
+      roomDeck = await resolveRoomDeckForAi(supabaseClient, viewerClient, scopeId, body.room_access);
+    }
+
     const cacheDependencies: AiSummaryCacheDependencies = {
       async getExactCacheRow(key) {
         const { data, error } = await supabaseClient
@@ -1194,6 +1112,7 @@ Deno.serve(async (request: Request) => {
                 (input.status === "pending"
                   ? null
                   : (input.now ?? new Date()).toISOString()),
+              generated_by: input.generated_by ?? null,
               last_accessed_at:
                 (input.last_accessed_at ?? input.now ?? new Date())
                   .toISOString(),
@@ -1263,7 +1182,7 @@ Deno.serve(async (request: Request) => {
         supabaseClient,
         authenticatedUser.id,
       );
-      const hasScopeAccess = await authorizeScopeAccess(
+      const hasScopeAccess = roomDeck || await authorizeScopeAccess(
         supabaseClient,
         actor.user_id,
         scopeType as "deck" | "folder" | "data_room",
@@ -1336,9 +1255,11 @@ Deno.serve(async (request: Request) => {
 
       const snippets = context.retrieval.snippets.length === 0 && scopeType === "deck"
         ? buildDeckChatEvidence(
-          await resolveSignedInScope(supabaseClient, { scope_type: "deck", scope_id: scopeId }, actor.user_id),
+          roomDeck ? await buildDeckAiScope(roomDeck)
+            : await resolveSignedInScope(supabaseClient, { scope_type: "deck", scope_id: scopeId }, actor.user_id),
           contentHash,
           question,
+          summaryCacheLookup.summary_metadata.scan_batches,
         )
         : context.retrieval.snippets;
 
@@ -1437,7 +1358,7 @@ Deno.serve(async (request: Request) => {
       const guestCacheService = cacheService;
       const orchestrator = createAiSummaryInitialOrchestrator({
         resolveScope: (reference) =>
-          reference.scope_type === "deck"
+          roomDeck ? buildDeckAiScope(roomDeck) : reference.scope_type === "deck"
             ? getScopeResolutionFromPublicDeck(
               supabaseClient,
               reference.scope_id,
@@ -1512,13 +1433,14 @@ Deno.serve(async (request: Request) => {
     const actor = await getSignedInActor(supabaseClient, authenticatedUser.id);
     const orchestrator = createAiSummaryInitialOrchestrator({
       resolveScope: (reference) =>
-        resolveSignedInScope(supabaseClient, reference, authenticatedUser.id),
+        roomDeck ? buildDeckAiScope(roomDeck)
+          : resolveSignedInScope(supabaseClient, reference, authenticatedUser.id),
       lookupCache: (key, currentNow) =>
         cacheService.lookupCache(key, currentNow),
       claimCache: (input) => cacheService.claimCache(input),
       writeCache: (input) => cacheService.writeCache(input),
       getUsageCount: (_, currentNow) =>
-        getSignedInUsageCount(supabaseClient, authenticatedUser.id, currentNow),
+        getSignedInUsageCount(supabaseClient, actor.user_id, currentNow),
       generateSummary: callOpenAiSummary,
     });
 

@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useAiSummaryPanel } from "../../hooks/useAiSummaryPanel";
 import type { Deck } from "../../types";
+import type { AiRoomAccess } from "../../services/aiScopeResolutionBuilder";
 import { AuthModal } from "../auth/AuthModal";
 import { TierUpsellModal } from "../dashboard/TierUpsellModal";
 import { AiSummarySidebar } from "./AiSummarySidebar";
@@ -12,9 +13,10 @@ import { Button } from "../ui/button";
 
 type SummaryFailure = "unavailable" | "sign-in" | "retry";
 
-export function RoomAiSummary({ deck, isOwner = false, panelHost }: {
+export function RoomAiSummary({ deck, isOwner = false, roomAccess, panelHost }: {
   deck: Pick<Deck, "id" | "title" | "status">;
   isOwner?: boolean;
+  roomAccess?: AiRoomAccess;
   panelHost: HTMLDivElement | null;
 }) {
   const { session, profile } = useAuth();
@@ -48,7 +50,7 @@ export function RoomAiSummary({ deck, isOwner = false, panelHost }: {
     }
     pending.current = true;
     try {
-      await requestSummary({ scope_type: "deck", scope_id: deck.id, scope_label: deck.title });
+      await requestSummary({ scope_type: "deck", scope_id: deck.id, scope_label: deck.title, room_access: roomAccess });
     } catch (error) {
       if (!mounted.current) return;
       const status = (error as { status?: number } | undefined)?.status;
@@ -58,7 +60,7 @@ export function RoomAiSummary({ deck, isOwner = false, panelHost }: {
     } finally {
       pending.current = false;
     }
-  }, [deck.id, deck.title, open, processing, requestSummary, session]);
+  }, [deck.id, deck.title, open, processing, requestSummary, roomAccess, session]);
 
   useEffect(() => {
     if (searchParams.get("ai") !== "summary") {

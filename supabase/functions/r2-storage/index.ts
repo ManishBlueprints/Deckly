@@ -27,8 +27,11 @@ function userPrefixIsAllowed(userId: string, key: string): boolean {
 }
 
 function isServerManagedDeckPath(userId: string, key: string): boolean {
+  const deckPrefix = `${userId}/decks/`;
+  const deckPath = key.startsWith(deckPrefix) ? key.slice(deckPrefix.length) : "";
+  const deckIdEnd = deckPath.indexOf("/");
   return key.startsWith(`${userId}/decks/verified/`)
-    || new RegExp(`^${userId}/decks/[^/]+/revisions/`).test(key)
+    || (deckIdEnd > 0 && deckPath.startsWith("/revisions/", deckIdEnd))
     || key.startsWith(`${userId}/watermarks/`);
 }
 

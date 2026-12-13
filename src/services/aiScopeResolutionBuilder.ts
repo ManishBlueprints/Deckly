@@ -15,6 +15,14 @@ export interface AiScopeReference {
   scope_id: string;
 }
 
+export interface AiRoomAccess {
+  handle: string;
+  slug: string;
+  password?: string;
+}
+
+export const AI_SUMMARY_IMAGE_BATCH_SIZE = 10;
+
 export interface AiScopeDocumentRecord {
   id: string;
   title: string;
@@ -25,6 +33,8 @@ export interface AiScopeDocumentRecord {
   folder_name?: string | null;
   display_order?: number | null;
   pages?: unknown[] | null;
+  page_count?: number | null;
+  user_id?: string | null;
   extracted_text?: string | null;
   text_content?: string | null;
   plain_text?: string | null;
@@ -44,6 +54,7 @@ export interface AiIncludedSource {
   normalized_text: string;
   text_length: number;
   pages?: Array<{ page_number: number; image_url?: string }>;
+  scan_page_count?: number;
 }
 
 export interface AiExcludedSource {
@@ -246,6 +257,8 @@ export const buildAiScopeResolution = async (
 
   for (const record of records) {
     const normalizedFileType = getNormalizedFileType(record);
+    const normalizedText = getNormalizedExtractableText(record) ?? "";
+    const isScannedPdf = descriptor.scope_type === "deck" && normalizedFileType === "pdf" && !normalizedText;
     const baseSource = {
       source_id: record.id,
       deck_id: record.deck_id ?? record.id,
@@ -287,14 +300,12 @@ export const buildAiScopeResolution = async (
             page_number: typeof obj.page_number === "number" ? obj.page_number : index + 1,
             image_url: typeof obj.image_url === "string" ? obj.image_url : undefined,
           };
-        }).filter(p => p.image_url && 
-                        descriptor.scope_type === "deck" && 
-                        (p.image_url.startsWith("http://") || p.image_url.startsWith("https://"))
-        ) // Only keep valid http(s) images for deck scopes
+        }).filter(({ image_url }) => image_url && descriptor.scope_type === "deck" &&
+          (/^https?:\/\//i.test(image_url) ||
+            (isScannedPdf && record.user_id && image_url.startsWith(`${record.user_id}/`) &&
+              !image_url.split("/").some(segment => segment === "." || segment === ".."))))
       : undefined;
 
-    const normalizedText = getNormalizedExtractableText(record) ?? "";
-    
     // Exclude only if we have neither text nor image pages
     if (!normalizedText && (!pages || pages.length === 0)) {
       excludedSources.push({
@@ -309,6 +320,7 @@ export const buildAiScopeResolution = async (
       normalized_text: normalizedText,
       text_length: normalizedText.length,
       pages: pages && pages.length > 0 ? pages : undefined,
+      ...(isScannedPdf && { scan_page_count: record.page_count ?? undefined }),
     });
   }
 
@@ -318,6 +330,7 @@ export const buildAiScopeResolution = async (
       deck_id: source.deck_id,
       normalized_text: source.normalized_text,
       pages: source.pages,
+      scan_page_count: source.scan_page_count,
     }))
     .sort((left, right) => {
       if (left.deck_id !== right.deck_id) return left.deck_id.localeCompare(right.deck_id);
@@ -329,7 +342,7 @@ export const buildAiScopeResolution = async (
     .join("\n\n")
     .trim();
 
-  const contentHash = normalizedContent
+  const contentHash = includedSources.length > 0
     ? await createAiContentHash(canonicalContentEntries)
     : null;
 
