@@ -84,24 +84,24 @@ export function useSaveDataRoomToLibraryMutation(userId: string | undefined) {
   });
 }
 
-export function useSaveDataRoomNoteMutation(userId: string | undefined) {
+export function useSaveDataRoomNoteMutation(userId: string | undefined, dataRoomId: string | null) {
   const queryClient = useQueryClient();
+  const mutationKey = ["save-room-note", userId, dataRoomId];
 
   return useMutation({
-    mutationFn: ({
-      dataRoomId,
-      content,
-    }: {
-      dataRoomId: string;
-      content: string;
-    }) => {
+    mutationKey,
+    scope: { id: JSON.stringify(mutationKey) },
+    mutationFn: ({ content }: { content: string }) => {
       if (!userId) {
         return Promise.reject(new Error("User must be authenticated to save notes"));
       }
-      return roomNoteService.saveNote(dataRoomId, content);
+      if (!dataRoomId) {
+        return Promise.reject(new Error("Data room is unavailable"));
+      }
+      return roomNoteService.saveNote(dataRoomId, content, userId);
     },
-    onMutate: async ({ dataRoomId, content }) => {
-      if (!userId) return {};
+    onMutate: async ({ content }) => {
+      if (!userId || !dataRoomId) return {};
 
       const queryKey = viewerQueryKeys.roomNotes(dataRoomId, userId);
       await queryClient.cancelQueries({ queryKey });
@@ -109,16 +109,16 @@ export function useSaveDataRoomNoteMutation(userId: string | undefined) {
       queryClient.setQueryData(queryKey, content);
       return { previousNote, savedUserId: userId };
     },
-    onError: (_err, { dataRoomId }, context) => {
-      if (context?.savedUserId && context.previousNote !== undefined) {
+    onError: (_err, _variables, context) => {
+      if (dataRoomId && context?.savedUserId && context.previousNote !== undefined) {
         queryClient.setQueryData(
           viewerQueryKeys.roomNotes(dataRoomId, context.savedUserId),
           context.previousNote,
         );
       }
     },
-    onSettled: (_data, _err, { dataRoomId }, context) => {
-      if (context?.savedUserId) {
+    onSettled: (_data, _err, _variables, context) => {
+      if (dataRoomId && context?.savedUserId) {
         queryClient.invalidateQueries({
           queryKey: viewerQueryKeys.roomNotes(dataRoomId, context.savedUserId),
         });

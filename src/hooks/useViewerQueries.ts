@@ -87,21 +87,22 @@ export function useSaveToLibraryMutation(userId: string | undefined) {
     });
 }
 
-export function useSaveNoteMutation(userId: string | undefined) {
+export function useSaveNoteMutation(userId: string | undefined, deckId: string) {
     const queryClient = useQueryClient();
+    const mutationKey = ["save-deck-note", userId, deckId];
 
     return useMutation({
-        mutationFn: (
-            { deckId, content }: { deckId: string; content: string },
-        ) => {
+        mutationKey,
+        scope: { id: JSON.stringify(mutationKey) },
+        mutationFn: ({ content }: { content: string }) => {
             if (!userId) {
                 return Promise.reject(new Error("User must be authenticated to save notes"));
             }
-            return deckService.saveToLibrary(deckId).then(() =>
-                noteService.saveNote(deckId, content)
+            return deckService.saveToLibrary(deckId, userId).then(() =>
+                noteService.saveNote(deckId, content, userId)
             );
         },
-        onMutate: async ({ deckId, content }) => {
+        onMutate: async ({ content }) => {
             if (!userId) return {};
 
             const noteQueryKey = viewerQueryKeys.investorNotes(deckId, userId);
@@ -119,7 +120,7 @@ export function useSaveNoteMutation(userId: string | undefined) {
             queryClient.setQueryData(savedQueryKey, true);
             return { previousNote, previousSaved, savedUserId: userId };
         },
-        onError: (_err, { deckId }, context) => {
+        onError: (_err, _variables, context) => {
             if (context?.savedUserId && context.previousNote !== undefined) {
                 queryClient.setQueryData(
                     viewerQueryKeys.investorNotes(deckId, context.savedUserId),
@@ -133,7 +134,7 @@ export function useSaveNoteMutation(userId: string | undefined) {
                 );
             }
         },
-        onSettled: (_data, _err, { deckId }, context) => {
+        onSettled: (_data, _err, _variables, context) => {
             if (context?.savedUserId) {
                 queryClient.invalidateQueries({
                     queryKey: viewerQueryKeys.investorNotes(deckId, context.savedUserId),

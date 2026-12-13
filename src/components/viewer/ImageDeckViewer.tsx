@@ -5,6 +5,7 @@ import { useKeyboardControls } from "../../hooks/useKeyboardControls";
 import { useDeckAnalytics } from "../../hooks/useDeckAnalytics";
 import { Deck, SlidePage } from "../../types";
 import { DeckWatermark } from "./DeckWatermark";
+import { ViewerPageControls, type ViewerPageNavigation } from "./ViewerPageControls";
 import {
   fitAspectRatioWithinBounds,
   getAspectRatio,
@@ -15,6 +16,7 @@ interface ImageDeckViewerProps {
   viewerEmail?: string;
   isOwner?: boolean;
   dataRoomId?: string;
+  pageNavigation?: ViewerPageNavigation;
 }
 
 function ImageDeckViewer({
@@ -22,6 +24,7 @@ function ImageDeckViewer({
   viewerEmail,
   isOwner = false,
   dataRoomId,
+  pageNavigation,
 }: ImageDeckViewerProps) {
   const pages = useMemo(
     () => (Array.isArray(deck?.pages) ? deck.pages : []),
@@ -122,6 +125,10 @@ function ImageDeckViewer({
   }, [numPages]);
 
   const handleNavigationClick = (direction: "prev" | "next") => {
+    if (pageNavigation && direction === "prev" && currentPage === 1) {
+      if (numPages) pageNavigation.onPreviousDocumentRequest?.();
+      return;
+    }
     trackCurrentPage();
     if (direction === "next") {
       goToNextPage();
@@ -133,7 +140,13 @@ function ImageDeckViewer({
   useKeyboardControls(
     () => handleNavigationClick("prev"),
     () => handleNavigationClick("next"),
+    !pageNavigation?.paused,
   );
+
+  const onPageChange = pageNavigation?.onPageChange;
+  useEffect(() => {
+    onPageChange?.(currentPage, numPages);
+  }, [currentPage, numPages, onPageChange]);
 
   const currentImage = resolveSlideImage(pages[currentPage - 1]);
   const currentPageData = pages[currentPage - 1] as SlidePage | undefined;
@@ -186,10 +199,10 @@ function ImageDeckViewer({
   }
 
   return (
-    <div className="flex flex-col h-full bg-[#0d0f14] overflow-hidden">
+    <div className={pageNavigation ? "flex h-full flex-col overflow-hidden bg-ui-canvas" : "flex flex-col h-full bg-[#0d0f14] overflow-hidden"}>
       <div
         ref={containerRef}
-        className="flex-1 relative flex items-center justify-center p-4 md:p-8 pb-8 md:pb-12 overflow-hidden"
+        className={pageNavigation ? "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2 sm:p-4" : "flex-1 relative flex items-center justify-center p-4 md:p-8 pb-8 md:pb-12 overflow-hidden"}
       >
         <AnimatePresence mode="wait">
           <motion.div
@@ -208,7 +221,7 @@ function ImageDeckViewer({
             }}
             className={`relative z-20 rounded-sm flex items-center justify-center overflow-hidden ${
               pageAspectRatio
-                ? "bg-white shadow-[0_32px_128px_-12px_rgba(0,0,0,1)]"
+                ? pageNavigation ? "bg-white ring-1 ring-ui-border/70 shadow-[var(--ui-shadow-control)]" : "bg-white shadow-[0_32px_128px_-12px_rgba(0,0,0,1)]"
                 : "bg-transparent"
             }`}
           >
@@ -262,34 +275,43 @@ function ImageDeckViewer({
           </motion.div>
         </AnimatePresence>
 
-        {/* Navigation Overlays & Visual Arrows */}
-        <div
-          className="absolute inset-y-0 left-0 w-1/4 z-30 cursor-pointer group/nav overflow-hidden"
-          onClick={() => handleNavigationClick("prev")}
-          title="Previous"
-        >
-          <div className="absolute left-4 md:left-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 bg-black/50 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center text-white opacity-80 md:opacity-50 group-hover/nav:opacity-100 transition-all duration-300 shadow-2xl">
-            <ChevronLeft size={24} className="md:w-8 md:h-8" />
-          </div>
-        </div>
+        {!pageNavigation && (
+          <>
+            <div
+              className="absolute inset-y-0 left-0 w-1/4 z-30 cursor-pointer group/nav overflow-hidden"
+              onClick={() => handleNavigationClick("prev")}
+              title="Previous"
+            >
+              <div className="absolute left-4 md:left-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 bg-black/50 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center text-white opacity-80 md:opacity-50 group-hover/nav:opacity-100 transition-all duration-300 shadow-2xl">
+                <ChevronLeft size={24} className="md:w-8 md:h-8" />
+              </div>
+            </div>
 
-        <div
-          className="absolute inset-y-0 right-0 w-1/4 z-30 cursor-pointer group/nav overflow-hidden"
-          onClick={() => handleNavigationClick("next")}
-          title="Next"
-        >
-          <div className="absolute right-4 md:right-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 bg-black/50 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center text-white opacity-80 md:opacity-50 group-hover/nav:opacity-100 transition-all duration-300 shadow-2xl">
-            <ChevronRight size={24} className="md:w-8 md:h-8" />
-          </div>
-        </div>
+            <div
+              className="absolute inset-y-0 right-0 w-1/4 z-30 cursor-pointer group/nav overflow-hidden"
+              onClick={() => handleNavigationClick("next")}
+              title="Next"
+            >
+              <div className="absolute right-4 md:right-8 top-1/2 -translate-y-1/2 w-12 h-12 md:w-14 md:h-14 bg-black/50 backdrop-blur-xl border border-white/20 rounded-full flex items-center justify-center text-white opacity-80 md:opacity-50 group-hover/nav:opacity-100 transition-all duration-300 shadow-2xl">
+                <ChevronRight size={24} className="md:w-8 md:h-8" />
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
-      <footer className="h-14 md:h-20 bg-black/40 backdrop-blur-xl border-t border-white/5 flex items-center justify-center relative z-10 px-6">
-        <div className="px-3 py-1 md:px-5 md:py-2 bg-white/5 rounded-full border border-white/5 text-slate-300 text-[10px] md:text-sm font-bold tracking-widest uppercase">
-          {currentPage} <span className="text-slate-600 mx-1 md:mx-2">/</span>{" "}
-          {numPages}
-        </div>
-      </footer>
+      {pageNavigation ? (
+        <ViewerPageControls page={currentPage} total={numPages}
+          canGoToPreviousDocument={!!pageNavigation.onPreviousDocumentRequest}
+          onPrevious={() => handleNavigationClick("prev")} onNext={() => handleNavigationClick("next")} />
+      ) : (
+        <footer className="h-14 md:h-20 bg-black/40 backdrop-blur-xl border-t border-white/5 flex items-center justify-center relative z-10 px-6">
+          <div className="px-3 py-1 md:px-5 md:py-2 bg-white/5 rounded-full border border-white/5 text-slate-300 text-[10px] md:text-sm font-bold tracking-widest uppercase">
+            {currentPage} <span className="text-slate-600 mx-1 md:mx-2">/</span>{" "}
+            {numPages}
+          </div>
+        </footer>
+      )}
     </div>
   );
 }

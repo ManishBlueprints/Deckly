@@ -1,12 +1,16 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { Session } from "@supabase/supabase-js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import DeckAnalytics from "../pages/DeckAnalytics";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ContentView } from "../components/dashboard/ContentView";
 import { DashboardView } from "../components/dashboard/DashboardView";
 import { WorkspaceShell } from "../components/layout/WorkspaceShell";
+import { PresentationThemeBoundary } from "../components/ui/presentation-theme-boundary";
+import { DataRoomDocumentViewer } from "../components/viewer/DataRoomDocumentViewer";
+import { AiSummarySidebar, type AiSummarySidebarChatMessage } from "../components/viewer/AiSummarySidebar";
+import { buildDataRoomSidebarSections } from "../components/viewer/dataRoomSidebarUtils";
 import { SavedLibraryView } from "../components/saved-decks/SavedDecksView";
 import { TAG_COLOR_OPTIONS } from "../constants/itemColors";
 import { AuthContextProvider, type AuthContextType } from "../contexts/AuthContext";
@@ -17,6 +21,7 @@ import Profile from "../pages/Profile";
 import type {
   BrandingSettings,
   DataRoom,
+  Deck,
   DeckWithAnalytics,
   LibraryFolder,
   LibraryTag,
@@ -27,6 +32,31 @@ import type {
 
 const STORY_USER_ID = "storybook-user";
 const FIXED_NOW = "2026-08-20T10:00:00+05:30";
+
+function RoomSummaryNavigation({ isOwner }: { isOwner: boolean }) {
+  const [roomDecks] = useState<Deck[]>(() => decks.map(deck => ({
+    ...deck, status: "CONVERTING",
+    pages: [{ page_number: 1, image_url: "/vite.svg", width: 640, height: 360 }],
+  })));
+  const [selected, setSelected] = useState<Deck | null>(roomDecks[0]);
+  const sections = buildDataRoomSidebarSections(roomDecks.map((deck, i) => ({
+    id: deck.id, deck_id: deck.id, data_room_id: "room-summary", folder_id: i ? "finance" : null,
+    display_order: i, added_at: FIXED_NOW, deck,
+  })), [{ id: "finance", name: "Finance" }]);
+
+  return (
+    <PresentationThemeBoundary followTheme>
+      <div className="fixed inset-0 flex">
+        <DataRoomDocumentViewer
+          roomId="room-summary" roomName="Investor room" sections={sections} selectedDeck={selected}
+          onSelectDeck={setSelected} isOwner={isOwner}
+        >
+          <span className="px-2 text-xs text-ui-muted">{isOwner ? "Owner preview" : "Shared room"}</span>
+        </DataRoomDocumentViewer>
+      </div>
+    </PresentationThemeBoundary>
+  );
+}
 
 const profile: UserProfile = {
   id: STORY_USER_ID,
@@ -249,6 +279,56 @@ export const ContentEmpty: Story = { render: () => {
   const client = createStoryClient((queryClient) => { seedPortfolio(queryClient, []); queryClient.setQueryData(["library-tags", STORY_USER_ID], []); });
   return <ShellStory activePath="/content" action="New deck" client={client}><ContentView /></ShellStory>;
 } };
+
+export const RoomSummaryNavigationShared: Story = { render: () => (
+  <StoryProviders client={createStoryClient(client => seedRooms(client, [], 3))} initialPath="/room/summary">
+    <RoomSummaryNavigation isOwner={false} />
+  </StoryProviders>
+) };
+
+export const RoomSummaryNavigationOwner: Story = { render: () => (
+  <StoryProviders client={createStoryClient(client => seedRooms(client, [], 3))} initialPath="/preview/room/summary">
+    <RoomSummaryNavigation isOwner />
+  </StoryProviders>
+) };
+
+function DocumentSummaryPanel() {
+  const [open, setOpen] = useState(true);
+  const [draft, setDraft] = useState("");
+  const [messages, setMessages] = useState<AiSummarySidebarChatMessage[]>([]);
+  const summary = [
+    "## Standouts from deck",
+    "- Three pilot teams use the product in weekly diligence reviews.",
+    "- The team is testing a usage-based pricing model.",
+    "",
+    "## Overview",
+    "The company builds tools that help investment teams review and share documents. Its current focus is on organizing diligence material and reducing the time needed to brief a new reviewer.",
+    "",
+    "## Evidence and risks",
+    "The deck describes the pilot workflow and early usage. It does not provide retention data or revenue by customer. Ask the team how it measures repeat use and how many pilots are expected to convert.",
+    "",
+    "## Scorecard",
+    "Market: 80% — Demand is supported by three pilot teams.",
+    "Team: 75% — The founders have previous workflow software experience.",
+  ].join("\n");
+  return (
+    <AiSummarySidebar
+      isOpen={open} roomDocked onClose={() => setOpen(false)} onRequireAuth={() => undefined}
+      documentTitle="Series A Narrative" privacyLabel="Owner preview" summary={summary}
+      summaryMeta={[{ label: "AI credits left", value: "5 left today" }]}
+      chatMessages={messages} chatInputValue={draft} onChatInputChange={setDraft}
+      onChatSubmit={() => {
+        setMessages([
+          { id: "question", role: "user", content: draft },
+          { id: "answer", role: "assistant", content: "The deck cites three pilot teams. It does not report paid conversions." },
+        ]);
+        setDraft("");
+      }}
+    />
+  );
+}
+
+export const DocumentSummary: Story = { render: () => <DocumentSummaryPanel /> };
 
 export const RoomsPopulated: Story = { render: () => {
   const client = createStoryClient((queryClient) => seedRooms(queryClient, rooms, 5));

@@ -166,7 +166,7 @@ const AccessGate: React.FC<AccessGateProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-6 relative overflow-hidden bg-grid-kinetic animate-in fade-in duration-700">
+    <div className="min-h-dvh bg-ui-canvas flex items-center justify-center p-6 relative overflow-hidden bg-grid-kinetic animate-in fade-in duration-700">
       {/* Background Glows */}
       <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-brand-primary/10 rounded-full blur-[120px] -mr-80 -mt-80 -z-10" />
       <div className="absolute bottom-0 left-0 w-[600px] h-[600px] bg-brand-tertiary/5 rounded-full blur-[100px] -ml-80 -mb-80 -z-10" />
@@ -178,29 +178,28 @@ const AccessGate: React.FC<AccessGateProps> = ({
         className="max-w-md w-full relative"
       >
         <Card
-          variant="glass"
-          className="p-10 md:p-14 text-center"
+          className="border-ui-border bg-ui-surface p-10 text-center md:p-14"
         >
           <div className="flex flex-col items-center">
             {/* Visual Icon */}
-            <div className="w-24 h-24 bg-white/5 rounded-2xl flex items-center justify-center mb-10 border border-white/10 shadow-2xl group relative">
+            <div className="w-24 h-24 bg-ui-subtle rounded-2xl flex items-center justify-center mb-10 border border-ui-border shadow-2xl group relative">
               <div className="absolute inset-0 bg-brand-primary/20 rounded-2xl blur-xl opacity-50" />
               <ShieldCheck
                 size={48}
-                className="text-brand-primary relative z-10"
+                className="text-ui-primary relative z-10"
               />
             </div>
 
             {/* Typography */}
-            <span className="text-brand-primary text-[10px] font-bold uppercase tracking-[0.4em] mb-4">
+            <span className="text-ui-primary text-[10px] font-bold uppercase tracking-[0.4em] mb-4">
               Secure Access protocol
             </span>
-            <h2 className="text-5xl font-bold text-white tracking-tight mb-6 mt-2">
+            <h2 className="text-5xl font-bold text-ui-text tracking-tight mb-6 mt-2">
               Gatekeeper
             </h2>
-            <p className="text-slate-500 font-medium text-[11px] uppercase tracking-widest leading-relaxed mb-12 max-w-[280px]">
+            <p className="text-ui-muted font-medium text-[11px] uppercase tracking-widest leading-relaxed mb-12 max-w-[280px]">
               This document is protected. Please verify your credentials to
-              access <span className="text-white">"{deck.title}"</span>.
+              access <span className="text-ui-text">"{deck.title}"</span>.
             </p>
 
             <form
@@ -255,7 +254,7 @@ const AccessGate: React.FC<AccessGateProps> = ({
                 <motion.div
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="flex items-center gap-3 text-brand-tertiary bg-brand-tertiary/5 p-4 rounded-xl border border-brand-tertiary/10 text-[10px] font-bold uppercase tracking-widest"
+                  className="flex items-center gap-3 text-ui-destructive bg-brand-tertiary/5 p-4 rounded-xl border border-brand-tertiary/10 text-[10px] font-bold uppercase tracking-widest"
                 >
                   <AlertCircle size={14} className="shrink-0" />
                   {error}
@@ -281,8 +280,8 @@ const AccessGate: React.FC<AccessGateProps> = ({
 
         {/* Footer Details */}
         <div className="mt-12 flex flex-col items-center gap-4 opacity-40">
-          <div className="w-px h-12 bg-gradient-to-b from-transparent via-white/20 to-transparent" />
-          <p className="text-center text-white text-[10px] uppercase font-bold tracking-[0.3em]">
+          <div className="w-px h-12 bg-gradient-to-b from-transparent via-ui-border to-transparent" />
+          <p className="text-center text-ui-text text-[10px] uppercase font-bold tracking-[0.3em]">
             Encrypted Via Deckly Protocol &copy; 2026
           </p>
         </div>

@@ -218,7 +218,7 @@ const AppContent = () => {
           />
           <Route
             path="/preview/deck/:deckId"
-            element={requireSession(<PresentationThemeBoundary><OwnerDeckPreview /></PresentationThemeBoundary>)}
+            element={requireSession(<PresentationThemeBoundary followTheme><OwnerDeckPreview /></PresentationThemeBoundary>)}
           />
           <Route
             path="/edit/:deckId"
@@ -238,7 +238,7 @@ const AppContent = () => {
           />
           <Route
             path="/preview/room/:roomId"
-            element={requireSession(<PresentationThemeBoundary><OwnerDataRoomPreview /></PresentationThemeBoundary>)}
+            element={requireSession(<PresentationThemeBoundary followTheme><OwnerDataRoomPreview /></PresentationThemeBoundary>)}
           />
           <Route
             path="/rooms/:roomId/edit"
@@ -307,8 +307,8 @@ const AppContent = () => {
             path="/"
             element={requireSession(<Home />)}
           />
-          <Route path="/:handle/room/:slug" element={<PresentationThemeBoundary><DataRoomViewer /></PresentationThemeBoundary>} />
-          <Route path="/:handle/:slug" element={<PresentationThemeBoundary><Viewer /></PresentationThemeBoundary>} />
+          <Route path="/:handle/room/:slug" element={<PresentationThemeBoundary followTheme><DataRoomViewer /></PresentationThemeBoundary>} />
+          <Route path="/:handle/:slug" element={<PresentationThemeBoundary followTheme><Viewer /></PresentationThemeBoundary>} />
           {/* Legacy Redirect Fallback */}
           <Route path="/:slug" element={<LegacyRedirect />} />
         </Routes>

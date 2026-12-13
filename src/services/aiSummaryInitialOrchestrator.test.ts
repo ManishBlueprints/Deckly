@@ -3,9 +3,12 @@
 import {
   createAiSummaryInitialOrchestrator,
   AI_SUMMARY_RECURSIVE_CHARACTER_THRESHOLD,
+  type AiSummaryGenerateInput,
+  type AiSummaryProviderResult,
 } from "./aiSummaryInitialOrchestrator";
 import type { AiScopeResolution } from "./aiScopeResolutionBuilder";
 import type { AiSummaryCacheLookupResult } from "./aiSummaryCacheService";
+import type { AiSummaryCacheWriteInput } from "./aiSummaryCacheCore";
 
 const createResolution = (
   overrides: Partial<AiScopeResolution> = {},
@@ -560,6 +563,72 @@ describe("aiSummaryInitialOrchestrator", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it("keeps a failed recursive attempt exclusive until its active sources settle", async () => {
+    const base = createResolution();
+    const text = "A".repeat(AI_SUMMARY_RECURSIVE_CHARACTER_THRESHOLD);
+    const includedSources = ["A", "B", "C", "D"].map(id => ({
+      ...base.included_sources[0], source_id: id, deck_id: id, title: id,
+      normalized_text: text, text_length: text.length,
+    }));
+    const resolution = createResolution({
+      scope_type: "data_room",
+      scope_id: "room-1",
+      included_sources: includedSources,
+      metadata: { ...base.metadata, scope_type: "data_room", scope_id: "room-1", total_sources: 4, included_sources: 4 },
+    });
+    const failure = new Error("Source A failed");
+    const providerResult = { summary_text: "Summary" };
+    const fail = vi.fn();
+    const complete = [vi.fn(), vi.fn()];
+    const provider = [
+      new Promise<AiSummaryProviderResult>((_resolve, reject) => fail.mockImplementation(reject)),
+      ...complete.map(finish => new Promise<AiSummaryProviderResult>(resolve => finish.mockImplementation(resolve))),
+    ];
+    const generateSummary = vi.fn(async (_input: AiSummaryGenerateInput) => providerResult);
+    provider.forEach(result => generateSummary.mockImplementationOnce(() => result));
+
+    let cacheState: AiSummaryCacheLookupResult["state"] = "miss";
+    const claimCache = vi.fn(async () => {
+      if (cacheState === "generating") return false;
+      cacheState = "generating";
+      return true;
+    });
+    const writeCache = vi.fn(async ({ status }: AiSummaryCacheWriteInput) => {
+      cacheState = status === "error" ? "failed" : "cached";
+      return createCacheLookup({ state: cacheState });
+    });
+    const orchestrator = createAiSummaryInitialOrchestrator({
+      resolveScope: async () => resolution,
+      lookupCache: async () => createCacheLookup({ state: cacheState }),
+      claimCache,
+      writeCache,
+      getUsageCount: async () => 0,
+      generateSummary,
+    });
+    const request = {
+      scope_type: "data_room",
+      scope_id: "room-1",
+      actor: { type: "signed_in", user_id: "user-1", tier: "PRO" },
+    } as const;
+
+    const first = orchestrator.summarize(request).catch(error => error);
+    await vi.waitFor(() => expect(generateSummary).toHaveBeenCalledTimes(3));
+
+    fail(failure);
+    await Promise.resolve();
+    complete[0](providerResult);
+    expect((await orchestrator.summarize(request)).status).toBe("generating");
+    expect(claimCache).toHaveBeenCalledTimes(1);
+    expect(generateSummary.mock.calls.map(([input]) => input.source_title)).toEqual(["A", "B", "C"]);
+    expect(writeCache).not.toHaveBeenCalled();
+
+    complete[1](providerResult);
+    expect(await first).toBe(failure);
+    expect(writeCache).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "error" }));
+    expect((await orchestrator.summarize(request)).status).toBe("completed");
+    expect(claimCache).toHaveBeenCalledTimes(2);
   });
 
   it("returns generating when another worker already claimed the cache row", async () => {

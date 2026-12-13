@@ -10,7 +10,7 @@ export const buttonVariants = cva(
         destructive:
           "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
         outline:
-          "border border-ui-border bg-transparent shadow-sm hover:bg-ui-subtle hover:text-accent-foreground",
+          "border border-ui-border bg-transparent text-ui-text shadow-sm hover:bg-ui-subtle hover:border-ui-muted/45",
         secondary:
           "bg-ui-subtle text-ui-text shadow-sm hover:bg-ui-border",
         ghost: "text-ui-muted hover:bg-ui-subtle hover:text-ui-text",

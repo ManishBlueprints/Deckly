@@ -3,8 +3,10 @@ import { productAnalytics, type FeatureContext } from "../../services/productAna
 import { useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "../../lib/utils";
 
 interface DeckDownloadButtonProps {
+  className?: string;
   analyticsContext?: FeatureContext;
   onRequestDownload: (requestId: string) => Promise<{ downloadUrl: string; filename: string }>;
 }
@@ -14,7 +16,7 @@ export function DeckDownloadButton(props: DeckDownloadButtonProps) {
   return <DocumentDownload key={`${room_id}:${deck_id}`} {...props} />;
 }
 
-function DocumentDownload({ onRequestDownload, analyticsContext }: DeckDownloadButtonProps) {
+function DocumentDownload({ onRequestDownload, analyticsContext, className }: DeckDownloadButtonProps) {
   const [isDownloading, setIsDownloading] = useState(false);
 
   const attempts = useRef(0);
@@ -53,7 +55,7 @@ function DocumentDownload({ onRequestDownload, analyticsContext }: DeckDownloadB
     <button
       onClick={() => void handleDownload()}
       disabled={isDownloading}
-      className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 bg-[#111] border border-[#333] text-slate-400 hover:text-white transition-all rounded-md active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+      className={cn("flex items-center gap-2 px-3 py-2 md:px-4 md:py-2 bg-[#111] border border-[#333] text-slate-400 hover:text-white transition-all rounded-md active:scale-95 disabled:cursor-not-allowed disabled:opacity-60", className)}
     >
       <Download size={16} />
       <span className="text-xs font-semibold">
