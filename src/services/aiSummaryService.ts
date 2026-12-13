@@ -1,6 +1,6 @@
 import { supabase } from "./supabase.ts";
 import type { AiSummaryInitialResult } from "./aiSummaryInitialOrchestrator.ts";
-import type { AiScopeReference, AiScopeType } from "./aiScopeResolutionBuilder.ts";
+import type { AiRoomAccess, AiScopeReference, AiScopeType } from "./aiScopeResolutionBuilder.ts";
 
 export interface AiSummaryChatMessage {
   id: string;
@@ -20,6 +20,7 @@ export interface AiSummaryChatResult {
 
 export interface AiSummaryRequest extends AiScopeReference {
   title?: string | null;
+  room_access?: AiRoomAccess;
 }
 
 export interface AiSummaryChatRequest extends AiScopeReference {
@@ -27,6 +28,7 @@ export interface AiSummaryChatRequest extends AiScopeReference {
   question: string;
   title?: string | null;
   summary_text?: string | null;
+  room_access?: AiRoomAccess;
 }
 
 interface AiExtractionResult extends AiScopeReference {
@@ -99,7 +101,7 @@ const invokeAiSummaryFunction = async (body: Record<string, unknown>) => {
 };
 
 const ensureExtractableText = async (
-  request: AiScopeReference,
+  request: AiScopeReference & { room_access?: AiRoomAccess },
 ): Promise<AiExtractionResult> => {
   const headers = await getAuthHeaders();
   const response = await fetch("/api/extract-document-text", {
@@ -132,6 +134,7 @@ export const aiSummaryService = {
     await ensureExtractableText({
       scope_type: request.scope_type,
       scope_id: request.scope_id,
+      room_access: request.room_access,
     });
 
     const { response, data } = await invokeAiSummaryFunction({
@@ -139,6 +142,7 @@ export const aiSummaryService = {
       scope_type: request.scope_type,
       scope_id: request.scope_id,
       title: request.title ?? null,
+      room_access: request.room_access,
     });
 
     if (!response.ok && response.status !== 429) {
@@ -161,6 +165,7 @@ export const aiSummaryService = {
       question: request.question,
       title: request.title ?? null,
       summary_text: request.summary_text ?? null,
+      room_access: request.room_access,
     });
 
     if (!response.ok) {

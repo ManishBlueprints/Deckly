@@ -11,12 +11,13 @@ import { analyticsService } from "../services/analyticsService";
 import { TIER_CONFIG, type Tier } from "../constants/tiers";
 import { useMyEntitlements } from "./useTierEntitlements";
 import type { AiSummaryInitialResult } from "../services/aiSummaryInitialOrchestrator";
-import type { AiScopeType } from "../services/aiScopeResolutionBuilder";
+import type { AiRoomAccess, AiScopeType } from "../services/aiScopeResolutionBuilder";
 
 export interface AiSummaryPanelScope {
   scope_type: AiScopeType;
   scope_id: string;
   scope_label?: string | null;
+  room_access?: AiRoomAccess;
 }
 
 export interface AiSummaryPanelMetaItem {
@@ -61,6 +62,14 @@ const getSummaryNotice = (result: AiSummaryInitialResult): {
 
     return {
       notice: "No summaries left today on your current plan.",
+      tone: "warning",
+    };
+  }
+
+    const missingPages = result.metadata?.summary_metadata?.scan_missing_pages;
+  if (Array.isArray(missingPages) && missingPages.length) {
+    return {
+      notice: `This summary couldn't cover pages ${missingPages.join(", ")}.`,
       tone: "warning",
     };
   }
@@ -196,6 +205,7 @@ export function useAiSummaryPanel({
         scope_type: scope.scope_type,
         scope_id: scope.scope_id,
         title: scope.scope_label ?? null,
+        ...(scope.room_access && { room_access: scope.room_access }),
       });
       analyticsService.trackAiSummaryResolved({
         scope_type: scope.scope_type,
@@ -284,6 +294,7 @@ export function useAiSummaryPanel({
         question,
         title: activeScope.scope_label ?? null,
         summary_text: getSummaryText(summaryResult),
+        ...(activeScope.room_access && { room_access: activeScope.room_access }),
       });
 
       analyticsService.trackAiSummaryChatResolved({

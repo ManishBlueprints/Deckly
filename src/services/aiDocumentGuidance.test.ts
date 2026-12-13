@@ -1,10 +1,49 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildSummaryPrompt, chatInstructions, summaryInstructions } from "../../supabase/functions/ai-summary/prompts.ts";
 import { buildDeckChatEvidence } from "../../supabase/functions/ai-summary/deckChatEvidence.ts";
 import { outsideScopeReply, parseChatReply } from "../../supabase/functions/ai-summary/chatReply.ts";
 import { buildAiScopeResolution } from "./aiScopeResolutionBuilder";
+import { resolveRoomDeckForAi } from "./aiRoomDeckAccess";
 
 describe("AI document guidance", () => {
+  it("does not read a deck outside the room payload validated for the viewer", async () => {
+    const from = vi.fn();
+    const rpc = vi.fn().mockResolvedValue({ data: [{ id: "different-document" }], error: null });
+    const service = { from } as unknown as Parameters<typeof resolveRoomDeckForAi>[0];
+    const viewer = { rpc } as unknown as Parameters<typeof resolveRoomDeckForAi>[1];
+    await expect(resolveRoomDeckForAi(service, viewer, "requested-document", {
+      handle: "owner", slug: "investors", password: "test-room-password",
+    })).rejects.toThrow();
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("get_data_room_payload", {
+      p_handle: "owner", p_slug: "investors", p_password: "test-room-password",
+    });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("keeps signed scan candidates within the owning user's storage prefix", async () => {
+    const scope = { scope_type: "deck", scope_id: "scan", scope_label: "Scan" } as const;
+    const record = {
+      id: "scan", user_id: "owner", title: "Scan", file_type: "pdf",
+      pages: [
+        { page_number: 1, image_url: "owner/deck-images/scan/one.webp" },
+        { page_number: 2, image_url: "another-owner/deck-images/scan/two.webp" },
+        { page_number: 3, image_url: "owner/../other-owner/three.webp" },
+      ],
+    };
+    const result = await buildAiScopeResolution(scope, [record]);
+    expect(result.included_sources[0].pages?.map(page => page.page_number)).toEqual([1]);
+    const revised = await buildAiScopeResolution(scope, [{ ...record, pages: [
+      { page_number: 1, image_url: "owner/deck-images/scan/revised.webp" },
+    ] }]);
+    expect(result.content_hash).not.toBe(revised.content_hash);
+    expect(buildDeckChatEvidence(result, result.content_hash!, "When was the workshop?", [
+      { pages: [1], text: "The workshop is on September 4." },
+    ])).toEqual([expect.objectContaining({
+      source_label: "Scan (model-generated scan notes)",
+      snippet_text: expect.stringContaining("September 4"),
+    })]);
+  });
+
   it.each(["one_shot", "aggregate", "source"] as const)("gives %s summaries a document-appropriate format", mode => {
     const prompt = buildSummaryPrompt({ mode, label: "Fictional order", content: "Order entered on 18 March." });
     expect(summaryInstructions).toContain("Choose the relevant format silently");

@@ -13,6 +13,7 @@ if (typeof (globalThis as Record<string, unknown>).Path2D === "undefined") {
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { AiScopeDocumentRecord, AiScopeReference } from "../src/services/aiScopeResolutionBuilder.ts";
 import { DeckSummaryAccessError } from "../src/services/deckSummaryAccessError.ts";
+import { resolveRoomDeckForAi } from "../src/services/aiRoomDeckAccess.ts";
 
 const stripTrailingSlash = (value: string): string => value.replace(/\/+$/, "");
 const isUrl = (value: string): boolean => /^https?:\/\//i.test(value);
@@ -522,12 +523,8 @@ const extractPdfText = async (pdfBytes: Uint8Array): Promise<string | null> => {
     byte_length: pdfBytes.byteLength,
   });
 
-  // Use pdfjs-dist directly for text extraction.
-  // We intentionally do NOT use pdf-parse (v2) here because it depends on
-  // @napi-rs/canvas, a native addon (.node binary). The Windows build is
-  // present locally but the Linux build required by Vercel is absent, so the
-  // canvas factory fails to initialise and the PDF load hangs indefinitely.
-  // pdfjs-dist alone is pure JS and needs no canvas for plain-text extraction.
+  // PDF.js extracts text without rendering pages. Its optional Canvas
+  // dependency is replaced with a JavaScript geometry module in package.json.
   await _initPdfjsWorker();
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
 
@@ -905,8 +902,9 @@ const extractScopeDocuments = async (
   supabaseClient: SupabaseClient,
   reference: AiScopeReference,
   userId: string | null,
+  roomDeck?: AiScopeDocumentRecord,
 ): Promise<ExtractionResponse> => {
-  const records = await resolveRecordsForScope(supabaseClient, reference, userId);
+  const records = roomDeck ? [roomDeck] : await resolveRecordsForScope(supabaseClient, reference, userId);
 
   // De-duplicate by deckId up-front.
   const uniqueRecords = records.filter((record, index, self) => {
@@ -1021,6 +1019,18 @@ export async function POST(request: Request) {
       );
     }
 
+    let roomDeck: AiScopeDocumentRecord | undefined;
+    if (scopeType === "deck" && body.room_access !== undefined) {
+      const url = getEnv("SUPABASE_URL") || getEnv("VITE_SUPABASE_URL");
+      const key = getEnv("SUPABASE_PUBLISHABLE_KEY") || getEnv("VITE_SUPABASE_PUBLISHABLE_KEY") || getEnv("SUPABASE_ANON_KEY");
+      if (!url || !key) throw new Error("Missing Supabase viewer credentials.");
+      const authorization = request.headers.get("Authorization");
+      const viewerClient = createClient(url, key, {
+        global: authorization ? { headers: { Authorization: authorization } } : undefined,
+      });
+      roomDeck = await resolveRoomDeckForAi(supabaseClient, viewerClient, scopeId, body.room_access);
+    }
+
     const result = await extractScopeDocuments(
       supabaseClient,
       {
@@ -1028,6 +1038,7 @@ export async function POST(request: Request) {
         scope_id: scopeId,
       },
       authenticatedUser?.id ?? null,
+      roomDeck,
     );
 
     return json(result);

@@ -1,14 +1,16 @@
 # Dockerfile for local development
-FROM node:24-alpine
+FROM node:24.24.0-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 
 WORKDIR /app
+RUN chown node:node /app
+USER node
 
 # Copy package files and install dependencies
-COPY package*.json ./
-RUN npm install
+COPY --chown=node:node package*.json ./
+RUN npm ci
 
 # Copy the rest of the application
-COPY . .
+COPY --chown=node:node . .
 
 # Expose Vite's default port
 EXPOSE 5173

@@ -55,4 +55,18 @@ describe("aiSummaryService", () => {
       }),
     ).rejects.toThrow("Expected AI extraction response body to be a JSON object");
   });
+
+  it("validates shared room access on both extraction and summary requests", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "http://localhost");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "anon-key");
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    const { aiSummaryService } = await import("./aiSummaryService.ts");
+    const access = { handle: "owner", slug: "investors", password: "test-room-password" };
+    await aiSummaryService.summarizeScope({ scope_type: "deck", scope_id: "deck-1", room_access: access });
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(String(init.body)).room_access])).toEqual([
+      ["/api/extract-document-text", access],
+      ["http://localhost/functions/v1/ai-summary", access],
+    ]);
+  });
 });

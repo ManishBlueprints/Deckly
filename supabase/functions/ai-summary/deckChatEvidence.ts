@@ -7,13 +7,26 @@ import {
 } from "../../../src/services/aiRetrievalCore.ts";
 import type { AiScopeResolution } from "../../../src/services/aiScopeResolutionBuilder.ts";
 
-export function buildDeckChatEvidence(resolution: AiScopeResolution, contentHash: string, question: string) {
+export function buildDeckChatEvidence(
+  resolution: AiScopeResolution,
+  contentHash: string,
+  question: string,
+  scanBatches?: unknown,
+) {
   if (resolution.scope_type !== "deck" || resolution.content_hash !== contentHash) return [];
   const source = resolution.included_sources[0];
-  if (!source?.normalized_text) return [];
+  if (!source) return [];
+
+  const scanNotes = !source.normalized_text && Array.isArray(scanBatches)
+    ? scanBatches.flatMap(batch =>
+      batch && Array.isArray(batch.pages) && batch.pages.every(Number.isSafeInteger) && typeof batch.text === "string"
+        ? [`Pages ${batch.pages.join(", ")}: ${batch.text}`]
+        : [])
+    : [];
 
   // Search overlapping windows in the authorized text when the index is empty.
-  const text = source.normalized_text;
+  const text = source.normalized_text || scanNotes.join("\n\n");
+  if (!text) return [];
   const windowSize = 900;
   const stride = 750;
   const count = 1 + Math.max(0, Math.ceil((text.length - windowSize) / stride));
@@ -31,7 +44,7 @@ export function buildDeckChatEvidence(resolution: AiScopeResolution, contentHash
       scope_id: resolution.scope_id,
       content_hash: contentHash,
       chunk_index: index,
-      source_label: source.title,
+      source_label: scanNotes.length ? `${source.title} (model-generated scan notes)` : source.title,
       chunk_text: chunkText,
       metadata: {
         source_id: source.source_id,

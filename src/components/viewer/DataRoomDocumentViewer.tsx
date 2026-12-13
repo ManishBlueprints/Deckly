@@ -1,6 +1,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import type { Deck } from "../../types";
+import type { AiRoomAccess } from "../../services/aiScopeResolutionBuilder";
 import { DataRoomSidebar } from "./DataRoomSidebar";
 import { getRoomDecksInBrowseOrder, type DataRoomSidebarSection } from "./dataRoomSidebarUtils";
 import DeckViewer from "./DeckViewer";
@@ -17,12 +18,13 @@ interface DataRoomDocumentViewerProps {
   onSelectDeck: (deck: Deck) => void;
   viewerEmail?: string;
   isOwner?: boolean;
+  roomAccess?: AiRoomAccess;
   navigationPaused?: boolean;
   children: ReactNode;
 }
 
 export function DataRoomDocumentViewer({
-  roomId, roomName, roomIconUrl, sections, selectedDeck, onSelectDeck, viewerEmail, isOwner, navigationPaused, children,
+  roomId, roomName, roomIconUrl, sections, selectedDeck, onSelectDeck, viewerEmail, isOwner, roomAccess, navigationPaused, children,
 }: DataRoomDocumentViewerProps) {
   const [open, setOpen] = useState(false);
   const [summaryHost, setSummaryHost] = useState<HTMLDivElement | null>(null);
@@ -44,7 +46,7 @@ export function DataRoomDocumentViewer({
     <DocumentViewerLayout actions={children}
       overlayHostRef={setSummaryHost}
       summaryAction={selectedDeck && <RoomAiSummary key={selectedDeck.id} deck={selectedDeck}
-        isOwner={isOwner} panelHost={summaryHost} />}
+        isOwner={isOwner} roomAccess={roomAccess} panelHost={summaryHost} />}
       footer={
         <DataRoomSidebar roomName={roomName} roomIconUrl={roomIconUrl}
           sections={sections} availableDecks={availableDecks} selectedDeck={selectedDeck}

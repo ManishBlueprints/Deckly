@@ -516,7 +516,7 @@ export async function listObjects(
   const response = await fetch(signedUrl);
   if (!response.ok) {
     const text = await response.text().catch(() => "");
-    console.error(`[r2.ts] R2 list failed (${response.status}):`, text);
+    console.error("[r2.ts] R2 list failed.", { status: response.status, body: text });
     throw new Error(`R2 list failed (${response.status})`);
   }
 
@@ -548,7 +548,7 @@ export async function listAllObjects(
   return items;
 }
 
-export async function createSignedUrls(
+export function createSignedUrls(
   bucket: StorageBucket,
   keys: string[],
   expiresInSeconds: number,

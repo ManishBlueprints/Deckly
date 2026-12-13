@@ -48,7 +48,6 @@
     "cmdk": "^1.1.1",
     "framer-motion": "^12.31.0",
     "lucide-react": "^0.563.0",
-    "pdf-parse": "^2.4.5",
     "pdfjs-dist": "^5.4.296",
     "posthog-js": "1.318.2",
     "react": "^19.1.1",
@@ -92,10 +91,15 @@
   },
   "overrides": {
     "protobufjs": "^7.5.8",
-    "dompurify": "^3.4.17",
+    "cross-spawn@7": "^7.1.1",
+    "dompurify": "^3.5.0",
     "glob": "^14.0.2",
-    "minimatch@10": "^11.0.1",
-    "brace-expansion@1": "^1.1.21"
+    "minimatch@10 || 11": "^11.0.10",
+    "pdfjs-dist": {
+      "@napi-rs/canvas": "npm:geometry-interfaces@2.0.0"
+    },
+    "brace-expansion@1": "^1.1.21",
+    "ws@8": "^8.23.0"
   },
   "engines": {
     "node": ">=24"

@@ -6,7 +6,7 @@ import {
   type AiSummaryGenerateInput,
   type AiSummaryProviderResult,
 } from "./aiSummaryInitialOrchestrator";
-import type { AiScopeResolution } from "./aiScopeResolutionBuilder";
+import { buildAiScopeResolution, type AiScopeResolution } from "./aiScopeResolutionBuilder";
 import type { AiSummaryCacheLookupResult } from "./aiSummaryCacheService";
 import type { AiSummaryCacheWriteInput } from "./aiSummaryCacheCore";
 
@@ -61,6 +61,53 @@ const createCacheLookup = (
 });
 
 describe("aiSummaryInitialOrchestrator", () => {
+  it.each([false, true])("visits all 34 scanned pages in order and reports any lost pages (partial=%s)", async partial => {
+    const resolution = await buildAiScopeResolution({ scope_type: "deck", scope_id: "scanned", scope_label: "Scanned PDF" }, [{
+      id: "scanned",
+      user_id: "owner",
+      title: "Scanned PDF",
+      file_type: "pdf",
+      page_count: 34,
+      pages: Array.from({ length: 34 }, (_, index) => {
+        const page = 34 - index;
+        return { page_number: page, image_url: `owner/deck-images/scan/page-${page}.webp` };
+      }).filter(page => !partial || page.page_number !== 34),
+    }]);
+    expect(resolution.content_hash).toBeTruthy();
+    const generateSummary = vi.fn(async (input: AiSummaryGenerateInput) => {
+      if (input.mode === "aggregate") return { summary_text: "Combined scan summary" };
+      if (partial && input.pages?.[0]?.page_number === 11) throw new Error("Provider failed");
+      return { summary_text: `Findings from page ${input.pages?.[0]?.page_number}` };
+    });
+    const writeCache = vi.fn(async (_input: AiSummaryCacheWriteInput) => createCacheLookup());
+    const orchestrator = createAiSummaryInitialOrchestrator({
+      resolveScope: async () => resolution,
+      lookupCache: async () => createCacheLookup(),
+      claimCache: async () => true,
+      writeCache,
+      getUsageCount: async () => 0,
+      generateSummary,
+    });
+
+    const result = await orchestrator.summarize({
+      scope_type: "deck", scope_id: "scanned", actor: { type: "guest", ip_address: "192.0.2.1" },
+    });
+
+    const calls = generateSummary.mock.calls.map(([input]) => input);
+    const batches = calls.filter(input => input.scan_batch).map(input => input.pages?.map(page => page.page_number));
+    expect(batches.map(batch => batch?.length)).toEqual([10, 10, 10, partial ? 3 : 4]);
+    expect(batches.flat()).toEqual(Array.from({ length: partial ? 33 : 34 }, (_, index) => index + 1));
+    expect(calls.at(-1)?.mode).toBe("aggregate");
+    expect(calls.at(-1)?.pages).toBeUndefined();
+    expect(result.summary_text).toBe("Combined scan summary");
+    expect(result.partial_data).toBe(partial);
+    expect(result.metadata.summary_metadata.scan_missing_pages).toEqual(partial ? ["11–20", "34"] : []);
+    expect(writeCache).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      status: "ready",
+      summary_metadata: result.metadata.summary_metadata,
+    }));
+  });
+
   it("reuses an exact cache hit without generating a new summary", async () => {
     const resolveScope = vi.fn(async () => createResolution());
     const lookupCache = vi.fn(async () =>

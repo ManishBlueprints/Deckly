@@ -454,6 +454,7 @@ function SharedRoom({ handle, slug }: { handle?: string; slug?: string }) {
             <DataRoomDocumentViewer
               key={room.id}
               roomId={room.id}
+              roomAccess={handle ? { handle, slug: room.slug, password: roomPasswordRef.current } : undefined}
               roomName={room.name}
               roomIconUrl={room.icon_url}
               sections={sidebarSections}
