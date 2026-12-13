@@ -9,10 +9,7 @@ import { dataRoomService } from "../services/dataRoomService";
 import { RoomDocumentList } from "../components/dashboard/RoomDocumentList";
 import { useAuth } from "../contexts/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
-import {
-  getRoomVisitorSignals,
-  VisitorSignal,
-} from "../services/interestSignalService";
+import { VisitorSignal } from "../services/interestSignalService";
 import { getDataRoomPreviewPath, getDataRoomShareUrl } from "../utils/url";
 import { useDataRoomFolders } from "../hooks/useDataRoomFolders";
 import { DataRoomFolderModal } from "../components/data-room/DataRoomFolderModal";
@@ -50,6 +47,10 @@ const DOWNLOADERS_PAGE_SIZE = 100;
 /* ───────── main page ───────── */
 function DataRoomDetail() {
   const { roomId } = useParams<{ roomId: string }>();
+  return roomId ? <RoomDetail key={roomId} roomId={roomId} /> : null;
+}
+
+function RoomDetail({ roomId }: { roomId: string }) {
   const navigate = useNavigate();
   const { profile } = useAuth();
   const queryClient = useQueryClient();
@@ -86,8 +87,10 @@ function DataRoomDetail() {
   const [downloadAnalyticsLoading, setDownloadAnalyticsLoading] = useState(true);
   const [isLoadingMoreDownloaders, setIsLoadingMoreDownloaders] = useState(false);
 
+  const [analyticsReady, setAnalyticsReady] = useState(false);
+  const [analyticsFailed, setAnalyticsFailed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [downloadFailed, setDownloadFailed] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [tagModalOpen, setTagModalOpen] = useState(false);
@@ -106,7 +109,8 @@ function DataRoomDetail() {
   const search = useMetadataSearchState("data_room");
 
   const [roomSignals, setRoomSignals] = useState<VisitorSignal[]>([]);
-  const [signalsLoading, setSignalsLoading] = useState(true);
+  const [visitorCursor, setVisitorCursor] = useState<string | null>(null);
+  const [loadingVisitors, setLoadingVisitors] = useState(false);
   const loadAllRequestIdRef = useRef(0);
 
   const folderDocumentCounts = useMemo(() => {
@@ -163,13 +167,63 @@ function DataRoomDetail() {
   /* ── load data ── */
   // useCallback is used here to memoize the loading of room data, documents, and analytics
   // This prevents unnecessary re-fetching when the component re-renders
+  const loadMoreVisitors = async () => {
+    if (!roomId || !visitorCursor || loadingVisitors) return;
+    const requestId = loadAllRequestIdRef.current;
+    setLoadingVisitors(true);
+    try {
+      const page = await analyticsService.getDataRoomAnalyticsBundle(roomId, visitorCursor);
+      if (requestId !== loadAllRequestIdRef.current) return;
+      setRoomSignals(previous => [...previous, ...page.visitorSignals]);
+      setVisitorCursor(page.nextVisitorCursor);
+    } catch {
+      if (requestId === loadAllRequestIdRef.current) toast.error("Could not load more viewers. Try again.");
+    } finally {
+      if (requestId === loadAllRequestIdRef.current) setLoadingVisitors(false);
+    }
+  };
+
+  const loadVisits = useCallback(async (requestId: number) => {
+    setVisitorCursor(null);
+    setLoadingVisitors(false);
+    setAnalyticsReady(false);
+    setAnalyticsFailed(false);
+    try {
+      const bundle = await analyticsService.getDataRoomAnalyticsBundle(roomId);
+      if (requestId !== loadAllRequestIdRef.current) return;
+      setAnalytics(bundle.analytics);
+      setRoomLocations(bundle.locations);
+      setRoomDocumentStats(bundle.documentStats);
+      setRoomSignals(bundle.visitorSignals);
+      setVisitorCursor(bundle.nextVisitorCursor);
+      setAnalyticsReady(true);
+    } catch (err) {
+      if (requestId !== loadAllRequestIdRef.current) return;
+      setAnalyticsFailed(true);
+      console.error("Failed to load room analytics bundle", err);
+    }
+  }, [roomId]);
+
+  const loadDownloads = useCallback(async (requestId: number) => {
+    setDownloadAnalyticsLoading(true);
+    setDownloadFailed(false);
+    try {
+      const data = await analyticsService.getDataRoomDownloadAnalytics(roomId);
+      if (requestId === loadAllRequestIdRef.current) setDownloadAnalytics(data);
+    } catch (err) {
+      if (requestId !== loadAllRequestIdRef.current) return;
+      setDownloadFailed(true);
+      console.error("Failed to load room download analytics", err);
+    } finally {
+      if (requestId === loadAllRequestIdRef.current) setDownloadAnalyticsLoading(false);
+    }
+  }, [roomId]);
+
   const loadAll = useCallback(async () => {
     if (!roomId) return;
     const requestId = loadAllRequestIdRef.current + 1;
     loadAllRequestIdRef.current = requestId;
     setLoading(true);
-    setAnalyticsLoading(true);
-    setDownloadAnalyticsLoading(true);
     try {
       const [roomData, docs] = await Promise.all([
         dataRoomService.getDataRoomById(roomId),
@@ -184,85 +238,14 @@ function DataRoomDetail() {
       setDocuments(docs);
       setLoading(false);
 
-      setSignalsLoading(true);
-      void getRoomVisitorSignals(roomId)
-        .then((signals) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          setRoomSignals(signals);
-        })
-        .catch((err) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          console.error("Failed to load visitor signals", err);
-          setRoomSignals([]);
-        })
-        .finally(() => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          setSignalsLoading(false);
-        });
-
-      void analyticsService
-        .getDataRoomLocations(roomId)
-        .then((locations) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          setRoomLocations(locations);
-        })
-        .catch((err: unknown) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          console.error("Failed to load room locations", err);
-          setRoomLocations({ countries: [], cities: [] });
-        });
-
-      void analyticsService
-        .getDataRoomDocumentStats(roomId)
-        .then((stats) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          setRoomDocumentStats(stats);
-        })
-        .catch((err: unknown) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          console.error("Failed to load room document stats", err);
-          setRoomDocumentStats([]);
-        });
-
-      void analyticsService
-        .getDataRoomDownloadAnalytics(roomId)
-        .then((downloadData) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          setDownloadAnalytics(downloadData);
-        })
-        .catch((err: unknown) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          console.error("Failed to load room download analytics", err);
-          setDownloadAnalytics({ total_downloads: 0, unique_downloaders: 0, documents: [], downloaders: [] });
-        })
-        .finally(() => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          setDownloadAnalyticsLoading(false);
-        });
-
-      void dataRoomService
-        .getDataRoomAnalytics(roomId, docs)
-        .then((analyticsData) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          setAnalytics(analyticsData);
-        })
-        .catch((err) => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          console.error("Failed to load room analytics", err);
-          setAnalytics({ totalVisitors: 0, perDeck: [] });
-        })
-        .finally(() => {
-          if (requestId !== loadAllRequestIdRef.current) return;
-          setAnalyticsLoading(false);
-        });
+      void loadVisits(requestId);
+      void loadDownloads(requestId);
     } catch (err) {
       if (requestId !== loadAllRequestIdRef.current) return;
       console.error("Failed to load room", err);
       setLoading(false);
-      setAnalyticsLoading(false);
-      setDownloadAnalyticsLoading(false);
     }
-  }, [roomId, navigate]);
+  }, [roomId, navigate, loadVisits, loadDownloads]);
 
   const totalRoomViews = useMemo(
     () => roomDocumentStats.reduce((acc, doc) => acc + doc.totalViews, 0),
@@ -557,7 +540,13 @@ function DataRoomDetail() {
     );
   }
 
-  if (!room) return null;
+  if (!room) return (
+    <WorkspaceShell title="Data Rooms">
+      <div role="alert" className="p-6 text-sm text-ui-text">
+        Could not load this room. <button className="font-semibold underline" onClick={() => void loadAll()}>Retry</button>
+      </div>
+    </WorkspaceShell>
+  );
 
   return (
     <WorkspaceShell title="Data Rooms">
@@ -617,6 +606,9 @@ function DataRoomDetail() {
 
         {activeTab === "analytics" && (
           <DataRoomAnalyticsPanel
+            analyticsContext={{ source_surface: "creator_analytics", workspace_id: room.user_id, plan: profile?.tier, room_id: room.id }}
+            analyticsReady={analyticsReady}
+            analyticsFailed={analyticsFailed}
             totalVisitors={analytics.totalVisitors}
             totalViews={totalRoomViews}
             totalTimeSeconds={totalRoomTimeSeconds}
@@ -626,9 +618,12 @@ function DataRoomDetail() {
             downloadLoading={downloadAnalyticsLoading}
             isLoadingMoreDownloaders={isLoadingMoreDownloaders}
             onLoadMoreDownloaders={() => void handleLoadMoreDownloaders()}
-            signalsLoading={signalsLoading}
+            downloadFailed={downloadFailed}
+            onRetryVisits={() => void loadVisits(loadAllRequestIdRef.current)}
+            onRetryDownloads={() => void loadDownloads(loadAllRequestIdRef.current)}
             roomSignals={roomSignals}
-            loading={analyticsLoading}
+            onLoadMoreVisitors={visitorCursor ? loadMoreVisitors : undefined}
+            loadingVisitors={loadingVisitors}
           />
         )}
 

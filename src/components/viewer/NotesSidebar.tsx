@@ -1,3 +1,4 @@
+import { productAnalytics } from "../../services/productAnalytics";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Save, ShieldAlert, Loader2, StickyNote } from "lucide-react";
@@ -55,10 +56,17 @@ export function NotesSidebar({
     [deckId, session, saveNoteMutation],
   );
 
+  const editing = useRef(false);
+  useEffect(() => { editing.current = false; }, [isOpen, deckId]);
+
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     if (!session) {
       onRequireAuth();
       return;
+    }
+    if (!editing.current) {
+      editing.current = true;
+      productAnalytics.capture("note_edit_started", { source_surface: "deck_viewer", item_type: "deck", deck_id: deckId, workspace_id: session.user.id });
     }
     const newContent = e.target.value;
     setContent(newContent);

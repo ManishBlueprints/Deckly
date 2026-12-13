@@ -1,3 +1,4 @@
+import { captureWatermarkOutcome } from "../_shared/watermark-analytics.ts";
 import { createClient } from "@supabase/supabase-js";
 import { hmacHex, timingSafeEqual } from "../_shared/billing.ts";
 import { providerTaskCredits, type CloudConvertJob } from "../_shared/cloudconvert.ts";
@@ -44,7 +45,7 @@ Deno.serve(async (req) => {
         .in("status", ["submitting", "processing"]);
       if (error) throw error;
     } else {
-      const { error } = await admin.from("document_processing_jobs")
+      const { data: transitioned, error } = await admin.from("document_processing_jobs")
         .update({
           status: "failed",
           provider_error_code: "provider_failed",
@@ -53,8 +54,12 @@ Deno.serve(async (req) => {
           cleanup_after: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
         })
         .eq("provider_job_id", providerJob.id)
-        .in("status", ["submitting", "processing", "validating"]);
+        .in("status", ["submitting", "processing", "validating"])
+        .select("id, user_id, deck_id, operation, requested_watermark_enabled");
       if (error) throw error;
+      for (const job of transitioned ?? []) {
+        await captureWatermarkOutcome(job, "failed", "provider_failed");
+      }
     }
     // Do not log payload: it may contain signed R2 URLs and watermark text.
     return response();

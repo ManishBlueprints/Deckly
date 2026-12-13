@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ArrowRight, Check, LockKeyhole } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
-import { productAnalytics, type UpgradeSource } from "../../services/productAnalytics";
+import { productAnalytics, type DocumentProperties, type UpgradeSource } from "../../services/productAnalytics";
 import { buildUpgradeUrl } from "../../services/upgradeAttribution";
 import {
   Dialog,
@@ -18,6 +18,7 @@ interface TierUpsellModalProps {
   onClose: () => void;
   featureName?: string;
   upgradeSource?: UpgradeSource;
+  documentContext?: Pick<DocumentProperties, "deck_id" | "file_type" | "is_edit">;
 }
 
 const UPGRADE_BENEFITS = [
@@ -30,6 +31,7 @@ export function TierUpsellModal({
   onClose,
   featureName = "Premium features",
   upgradeSource = "unknown_feature_gate",
+  documentContext,
 }: TierUpsellModalProps) {
   const { profile, session } = useAuth();
   const wasOpenRef = useRef(false);
@@ -37,6 +39,7 @@ export function TierUpsellModal({
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       productAnalytics.capture("upgrade_prompt_viewed", {
+        ...documentContext,
         workspace_id: session?.user?.id,
         source_surface: "upgrade_prompt",
         plan: profile?.tier,
@@ -44,7 +47,7 @@ export function TierUpsellModal({
       });
     }
     wasOpenRef.current = isOpen;
-  }, [isOpen, profile?.tier, session?.user?.id, upgradeSource]);
+  }, [isOpen, profile?.tier, session?.user?.id, upgradeSource, documentContext]);
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -68,7 +71,13 @@ export function TierUpsellModal({
         </DialogBody>
         <DialogFooter>
           <button type="button" onClick={onClose} className="inline-flex h-11 items-center justify-center rounded-md border border-ui-border bg-ui-surface px-4 text-sm font-semibold text-ui-text hover:bg-ui-subtle">Keep editing</button>
-          <button type="button" onClick={() => { window.location.href = buildUpgradeUrl(upgradeSource); }} className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-ui-primary px-5 text-sm font-semibold text-ui-primary-text hover:brightness-105">View plans<ArrowRight size={16} aria-hidden="true" /></button>
+          <button type="button" onClick={() => { productAnalytics.capture("upgrade_prompt_selected", {
+            ...documentContext,
+            workspace_id: session?.user?.id,
+            source_surface: "upgrade_prompt",
+            plan: profile?.tier,
+            upgrade_source: upgradeSource,
+          }); window.location.href = buildUpgradeUrl(upgradeSource); }} className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-ui-primary px-5 text-sm font-semibold text-ui-primary-text hover:brightness-105">View plans<ArrowRight size={16} aria-hidden="true" /></button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

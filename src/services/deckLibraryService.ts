@@ -1,3 +1,4 @@
+import { trackLibraryOperation } from "./libraryAnalytics";
 import { supabase } from "./supabase.ts";
 import { Deck, SavedDeck } from "../types";
 import { withRetry } from "../utils/resilience.ts";
@@ -5,19 +6,21 @@ import { getDeckSession } from "./deckService.shared.ts";
 
 export const deckLibraryService = {
   async saveToLibrary(deckId: string): Promise<void> {
-    const session = await getDeckSession();
-    if (!session) throw new Error("Not authenticated");
+    return trackLibraryOperation("library_save", { source_surface: "saved_library", deck_id: deckId, item_type: "deck" }, async () => {
+      const session = await getDeckSession();
+      if (!session) throw new Error("Not authenticated");
 
-    const { error } = await supabase.from("investor_library").upsert(
-      {
-        user_id: session.user.id,
-        deck_id: deckId,
-        last_viewed_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id,deck_id" },
-    );
+      const { error } = await supabase.from("investor_library").upsert(
+        {
+          user_id: session.user.id,
+          deck_id: deckId,
+          last_viewed_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id,deck_id" },
+      );
 
-    if (error) throw error;
+      if (error) throw error;
+    });
   },
 
   async removeFromLibrary(deckId: string): Promise<void> {

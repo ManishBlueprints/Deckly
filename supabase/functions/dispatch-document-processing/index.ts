@@ -1,3 +1,4 @@
+import { captureWatermarkOutcome } from "../_shared/watermark-analytics.ts";
 import { createClient } from "@supabase/supabase-js";
 import {
   CLOUDCONVERT_IO_URL_TTL_SECONDS,
@@ -15,6 +16,7 @@ const OFFICE_FORMATS = new Set(["doc", "docx", "ppt", "pptx", "xls", "xlsx"]);
 
 type ProcessingJob = {
   id: string;
+  deck_id: string;
   user_id: string;
   operation: "office_publish" | "watermark_publish";
   source_path: string | null;
@@ -125,7 +127,7 @@ Deno.serve(async (req) => {
         );
         if (error instanceof CloudConvertError && !isAmbiguousProviderFailure) {
           failed += 1;
-          await admin.from("document_processing_jobs")
+          const { data: transitioned, error: transitionError } = await admin.from("document_processing_jobs")
             .update({
               status: "failed",
               provider_error_code: error.code ?? `http_${error.status}`,
@@ -134,7 +136,10 @@ Deno.serve(async (req) => {
               cleanup_after: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
             })
             .eq("id", job.id)
-            .in("status", ACTIVE_STATUSES);
+            .in("status", ACTIVE_STATUSES)
+            .select("id").maybeSingle();
+          if (transitionError) throw transitionError;
+          if (transitioned) await captureWatermarkOutcome(job, "failed", "submission_failed");
         } else {
           uncertain += 1;
           // A transport failure may have happened after POST reached the

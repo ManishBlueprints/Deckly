@@ -1,3 +1,4 @@
+import { trackLibraryOperation } from "./libraryAnalytics";
 import { supabase } from "./supabase.ts";
 import { getRequiredSessionUserId, getSessionUserId } from "./authSession.ts";
 import { withRetry } from "../utils/resilience.ts";
@@ -23,7 +24,7 @@ export const roomNoteService = {
   },
 
   async saveNote(dataRoomId: string, content: string): Promise<void> {
-    return withRetry(async () => {
+    return trackLibraryOperation("note_save", { source_surface: "saved_library", room_id: dataRoomId, item_type: "room" }, () => withRetry(async () => {
       const userId = await getRequiredSessionUserId();
       const noteContent = content.slice(0, 1000);
 
@@ -40,6 +41,6 @@ export const roomNoteService = {
         );
 
       if (error) throw error;
-    });
+    }));
   },
 };

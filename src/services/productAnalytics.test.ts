@@ -24,6 +24,12 @@ describe("productAnalytics", () => {
       title: "Confidential pitch",
       email: "private@example.com",
       error_message: "token leaked",
+      watermark_text: "private@example.com",
+      requested_watermark_text: "Private company",
+      deck_title: "Private deck",
+      scope_label: "Confidential scope",
+      password: "secret",
+      content: "private note",
       optional: undefined,
     })).toEqual({
       workspace_id: "user-1",
@@ -56,6 +62,11 @@ describe("productAnalytics", () => {
 
     expect(posthogMocks.identify).toHaveBeenCalledWith("user-1", { plan: "PRO" });
     expect(posthogMocks.group).toHaveBeenCalledWith("workspace", "user-1", { plan: "PRO" });
+  });
+
+  it("does not interrupt product actions if PostHog throws", () => {
+    posthogMocks.capture.mockImplementationOnce(() => { throw new Error("SDK failed"); });
+    expect(() => productAnalytics.capture("library_viewed", { source_surface: "saved_library" })).not.toThrow();
   });
 
   it("uses safe categorical failure codes", () => {

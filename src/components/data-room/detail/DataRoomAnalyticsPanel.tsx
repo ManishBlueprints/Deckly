@@ -1,3 +1,5 @@
+import { useProductMilestone } from "../../../hooks/useProductMilestone";
+import { productAnalytics, type FeatureContext } from "../../../services/productAnalytics";
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { BarChart3, Clock, Download, Eye, Globe, MapPin, Users, ChevronDown } from "lucide-react";
@@ -43,18 +45,24 @@ interface RoomDocumentStat {
 }
 
 interface DataRoomAnalyticsPanelProps {
+  analyticsContext: FeatureContext;
+  analyticsReady: boolean;
+  analyticsFailed: boolean;
   totalVisitors: number;
   totalViews: number;
   totalTimeSeconds: number;
   roomLocations: RoomLocations;
   roomDocumentStats: RoomDocumentStat[];
-  signalsLoading: boolean;
+  downloadFailed: boolean;
+  onRetryVisits: () => void;
+  onRetryDownloads: () => void;
   roomSignals: VisitorSignal[];
+  onLoadMoreVisitors?: () => void;
+  loadingVisitors?: boolean;
   downloadAnalytics: DataRoomDownloadAnalytics;
   downloadLoading?: boolean;
   isLoadingMoreDownloaders?: boolean;
   onLoadMoreDownloaders?: () => void;
-  loading?: boolean;
 }
 
 type TabKey = "VISITS" | "TIME" | "LOCATION" | "DOWNLOADS";
@@ -71,22 +79,31 @@ function formatDownloadDate(value: unknown): string {
 }
 
 export function DataRoomAnalyticsPanel({
+  analyticsContext, analyticsReady, analyticsFailed,
   totalVisitors,
   totalViews,
   totalTimeSeconds,
   roomLocations,
   roomDocumentStats,
-  signalsLoading,
+  downloadFailed,
+  onRetryVisits,
+  onRetryDownloads,
   roomSignals,
+  onLoadMoreVisitors,
+  loadingVisitors,
   downloadAnalytics,
   downloadLoading = false,
   isLoadingMoreDownloaders = false,
   onLoadMoreDownloaders,
-  loading = false,
 }: DataRoomAnalyticsPanelProps) {
-  const [activeTab, setActiveTab] = useState<TabKey>("VISITS");
+  const [selectedTab, setActiveTab] = useState<TabKey>("VISITS");
+  const activeTab = analyticsReady ? selectedTab : "DOWNLOADS";
+  const downloadsReady = !downloadLoading && !downloadFailed;
   const [expandedVisitor, setExpandedVisitor] = useState<string | null>(null);
 
+  useProductMilestone("creator_analytics_viewed", analyticsContext.room_id, true, analyticsContext);
+  useProductMilestone("creator_analytics_loaded", analyticsContext.room_id, analyticsReady, analyticsContext);
+  useProductMilestone("creator_analytics_failed", analyticsContext.room_id, analyticsFailed, { ...analyticsContext, failure_code: "analytics_load_failed" });
   const avgTimePerView = totalViews > 0 ? totalTimeSeconds / totalViews : 0;
   const maxViews = useMemo(
     () => Math.max(...roomDocumentStats.map((s) => s.totalViews), 1),
@@ -116,7 +133,7 @@ export function DataRoomAnalyticsPanel({
       });
     }
 
-    for (const downloader of downloadAnalytics.downloaders) {
+    for (const downloader of downloadsReady ? downloadAnalytics.downloaders : []) {
       const existingVisitor = visitors.get(downloader.visitor_id);
       const downloadedDocuments = downloader.downloaded_documents ?? [];
 
@@ -155,7 +172,7 @@ export function DataRoomAnalyticsPanel({
         right.totalVisits - left.totalVisits ||
         right.totalTime - left.totalTime,
     );
-  }, [downloadAnalytics.downloaders, roomSignals]);
+  }, [downloadAnalytics.downloaders, downloadsReady, roomSignals]);
 
   const sortedDocs = useMemo(() => {
     const docs = [...roomDocumentStats];
@@ -167,38 +184,41 @@ export function DataRoomAnalyticsPanel({
     });
   }, [activeTab, roomDocumentStats]);
 
-  if (loading) {
-    return (
-      <div className="max-w-5xl mx-auto px-4 md:px-6 py-16 flex items-center justify-center">
-        <div className="flex items-center gap-3 text-slate-400">
-          <div className="w-5 h-5 border-2 border-deckly-primary/20 border-t-deckly-primary rounded-full animate-spin" />
-          <span className="text-sm font-medium">Loading analytics...</span>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="max-w-5xl mx-auto px-4 md:px-6 py-8 md:py-16 space-y-8 md:space-y-16">
+      {!analyticsReady && (analyticsFailed ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ui-border bg-ui-surface p-4 text-sm text-ui-text">
+          Could not load visit and visitor analytics.
+          <button type="button" className="font-semibold underline" onClick={onRetryVisits}>Retry visits</button>
+        </div>
+      ) : <p role="status">Loading visit analytics…</p>)}
+      {downloadFailed && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ui-border bg-ui-surface p-4 text-sm text-ui-text">
+          Could not load download analytics.
+          <button type="button" className="font-semibold underline" onClick={onRetryDownloads}>Retry downloads</button>
+        </div>
+      )}
       {/* Top stat row */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        <AnalyticsStatCard icon={<Eye size={16} />} label="Total Views" value={totalViews.toLocaleString()} />
-        <AnalyticsStatCard icon={<Clock size={16} />} label="Total Time" value={`${Math.round(totalTimeSeconds)}s`} />
-        <AnalyticsStatCard icon={<Users size={16} />} label="Unique Visitors" value={totalVisitors.toLocaleString()} />
-        <AnalyticsStatCard icon={<BarChart3 size={16} />} label="Avg Session" value={`${avgTimePerView.toFixed(1)}s`} />
-        <AnalyticsStatCard icon={<Download size={16} />} label="Downloads" value={downloadLoading ? "—" : downloadAnalytics.total_downloads.toLocaleString()} />
+        {analyticsReady && <>
+          <AnalyticsStatCard icon={<Eye size={16} />} label="Total Views" value={totalViews.toLocaleString()} />
+          <AnalyticsStatCard icon={<Clock size={16} />} label="Total Time" value={`${Math.round(totalTimeSeconds)}s`} />
+          <AnalyticsStatCard icon={<Users size={16} />} label="Unique Visitors" value={totalVisitors.toLocaleString()} />
+          <AnalyticsStatCard icon={<BarChart3 size={16} />} label="Avg Session" value={`${avgTimePerView.toFixed(1)}s`} />
+        </>}
+        <AnalyticsStatCard icon={<Download size={16} />} label="Downloads" value={downloadsReady ? downloadAnalytics.total_downloads.toLocaleString() : "—"} />
       </div>
 
       {/* Document engagement */}
-      <div className="bg-surface-card rounded-lg p-4 md:p-8 shadow-sm">
+      {(analyticsReady || downloadsReady) && <div className="bg-surface-card rounded-lg p-4 md:p-8 shadow-sm">
         <div className="flex flex-col space-y-8">
           <AnalyticsSectionHeader
             icon={<BarChart3 size={16} className="text-primary" />}
-            title="Engagement per Document"
-            tabs={
+            title={analyticsReady ? "Engagement per Document" : "Downloads per Document"}
+            tabs={analyticsReady && (
               <AnalyticsTabs
                 value={activeTab}
-                onValueChange={(v) => setActiveTab(v as TabKey)}
+                onValueChange={(v) => { productAnalytics.capture("creator_analytics_tab_selected", { ...analyticsContext, tab: v }); setActiveTab(v as TabKey); }}
                 className="w-full md:w-auto"
                 tabs={[
                   { value: "VISITS", label: "Visits" },
@@ -207,7 +227,7 @@ export function DataRoomAnalyticsPanel({
                   { value: "DOWNLOADS", label: "Downloads" },
                 ]}
               />
-            }
+            )}
           />
 
           <div className="space-y-6 max-w-4xl mx-auto w-full pt-8">
@@ -245,6 +265,8 @@ export function DataRoomAnalyticsPanel({
                   <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
                   Loading download analytics...
                 </div>
+              ) : downloadFailed ? (
+                <p className="text-sm text-ui-muted">Download data is unavailable.</p>
               ) : downloadAnalytics.documents.length === 0 ? (
                 <AnalyticsEmptyState icon={<Download size={32} />} text="No downloads recorded from this data room yet." />
               ) : (
@@ -311,16 +333,16 @@ export function DataRoomAnalyticsPanel({
             )}
           </div>
         </div>
-      </div>
+      </div>}
 
-      <div className="bg-surface-card rounded-lg p-4 md:p-8 shadow-sm">
+      {!downloadFailed && <div className="bg-surface-card rounded-lg p-4 md:p-8 shadow-sm">
         <div className="flex items-center gap-4 mb-6">
           <div className="w-10 h-10 rounded-md bg-surface-lowest flex items-center justify-center text-primary"><Download size={20} /></div>
           <div>
             <h3 className="text-sm font-semibold text-foreground tracking-tight">Downloaders</h3>
             <p className="text-xs text-muted-foreground mt-0.5">People who downloaded files through this room</p>
           </div>
-          <Badge className="ml-auto bg-primary text-primary-foreground">{downloadAnalytics.unique_downloaders} viewer{downloadAnalytics.unique_downloaders === 1 ? "" : "s"}</Badge>
+          {downloadsReady && <Badge className="ml-auto bg-primary text-primary-foreground">{downloadAnalytics.unique_downloaders} viewer{downloadAnalytics.unique_downloaders === 1 ? "" : "s"}</Badge>}
         </div>
         {downloadLoading ? (
           <div className="flex items-center justify-center gap-3 py-12 text-sm text-muted-foreground">
@@ -356,10 +378,10 @@ export function DataRoomAnalyticsPanel({
             )}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Visitor signals */}
-      <div className="bg-surface-card rounded-lg p-4 md:p-8 shadow-sm">
+      {analyticsReady && <div className="bg-surface-card rounded-lg p-4 md:p-8 shadow-sm">
         <div className="space-y-8 relative z-10">
           <div className="flex items-center gap-4">
             <div className="w-10 h-10 rounded-md bg-surface-lowest flex items-center justify-center text-primary">
@@ -376,11 +398,12 @@ export function DataRoomAnalyticsPanel({
             {visitorActivity.length > 0 && (
               <Badge className="ml-auto bg-primary text-primary-foreground font-medium text-xs px-3 py-1 rounded w-fit">
                 {visitorActivity.length} Viewer{visitorActivity.length !== 1 ? "s" : ""}
+                {onLoadMoreVisitors || onLoadMoreDownloaders ? " loaded" : ""}
               </Badge>
             )}
           </div>
 
-          {signalsLoading || downloadLoading ? (
+          {downloadLoading ? (
             <div className="py-20 flex flex-col items-center gap-4 text-muted-foreground">
               <div className="w-12 h-12 border-4 border-border border-t-primary rounded-full animate-spin" />
               <p className="text-[10px] font-bold uppercase tracking-widest">
@@ -390,7 +413,7 @@ export function DataRoomAnalyticsPanel({
           ) : visitorActivity.length === 0 ? (
             <AnalyticsEmptyState
               icon={<Users size={32} />}
-              text="No visitor activity recorded yet."
+              text={downloadFailed ? "No visits recorded yet." : "No visitor activity recorded yet."}
             />
           ) : (
             <div className="space-y-4">
@@ -547,10 +570,20 @@ export function DataRoomAnalyticsPanel({
                   </motion.div>
                 );
               })}
+              {onLoadMoreVisitors && (
+                <button
+                  type="button"
+                  onClick={onLoadMoreVisitors}
+                  disabled={loadingVisitors}
+                  className="w-full py-3 font-semibold text-primary hover:text-primary/80 disabled:opacity-50"
+                >
+                  {loadingVisitors ? "Loading..." : "Load more viewers"}
+                </button>
+              )}
             </div>
           )}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

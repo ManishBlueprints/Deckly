@@ -1,3 +1,4 @@
+import posthog from "posthog-js";
 /// <reference types="vitest/globals" />
 
 import { vi } from "vitest";
@@ -68,6 +69,20 @@ vi.mock("../utils/resilience", () => ({
 }));
 
 import { analyticsService } from "./analyticsService";
+
+it("selects the paged room RPC from the first request through the last visitor", async () => {
+  const metrics = Array.from({ length: 51 }, (_, i) => ({ visitorId: String(i), totalTime: 1 }));
+  const rpc = mocks.mockSupabase.rpc;
+  rpc.mockResolvedValueOnce({ data: { visitorMetrics: metrics.slice(0, 50), nextVisitorCursor: "49" } })
+    .mockResolvedValueOnce({ data: { visitorMetrics: metrics.slice(50), nextVisitorCursor: null } });
+  const first = await analyticsService.getDataRoomAnalyticsBundle("room");
+  expect(rpc).toHaveBeenLastCalledWith("get_data_room_analytics_bundle", { p_room_id: "room", p_after_visitor: null });
+  expect(first.visitorSignals).toHaveLength(50);
+  const last = await analyticsService.getDataRoomAnalyticsBundle("room", first.nextVisitorCursor);
+  expect(rpc).toHaveBeenLastCalledWith("get_data_room_analytics_bundle", { p_room_id: "room", p_after_visitor: "49" });
+  expect(last.visitorSignals.map(visitor => visitor.visitorId)).toEqual(["50"]);
+  expect(last.nextVisitorCursor).toBeNull();
+});
 
 describe("analyticsService ownership gates", () => {
   beforeEach(() => {
@@ -196,6 +211,17 @@ describe("analyticsService ownership gates", () => {
       downloaders_truncated: true,
       documents: [],
       downloaders: [],
+    });
+  });
+});
+
+
+describe("AI product telemetry privacy", () => {
+  it("keeps legacy event names while allowlisting safe typed properties", () => {
+    vi.clearAllMocks();
+    analyticsService.trackAiSummaryResolved({ scope_type: "deck", scope_id: "deck-1", scope_label: "Confidential company", error_message: "secret prompt", status: "error", source_surface: "deck_viewer", plan: "PRO", request_id: "request-1", failure_code: "summary_failed", quota_remaining: 0 });
+    expect(posthog.capture).toHaveBeenCalledWith("ai_summary_resolved", {
+      source_surface: "deck_viewer", plan: "PRO", scope_type: "deck", scope_id: "deck-1", status: "error", request_id: "request-1", failure_code: "summary_failed", quota_remaining: 0,
     });
   });
 });

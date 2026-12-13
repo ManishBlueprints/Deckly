@@ -1,22 +1,37 @@
-import { useState } from "react";
+import { analyticsId } from "../../utils/analyticsId";
+import { productAnalytics, type FeatureContext } from "../../services/productAnalytics";
+import { useRef, useState } from "react";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
 
 interface DeckDownloadButtonProps {
+  analyticsContext?: FeatureContext;
   onRequestDownload: (requestId: string) => Promise<{ downloadUrl: string; filename: string }>;
 }
 
-export function DeckDownloadButton({ onRequestDownload }: DeckDownloadButtonProps) {
+export function DeckDownloadButton(props: DeckDownloadButtonProps) {
+  const { room_id, deck_id } = props.analyticsContext ?? {};
+  return <DocumentDownload key={`${room_id}:${deck_id}`} {...props} />;
+}
+
+function DocumentDownload({ onRequestDownload, analyticsContext }: DeckDownloadButtonProps) {
   const [isDownloading, setIsDownloading] = useState(false);
+
+  const attempts = useRef(0);
+  const failed = useRef(false);
 
   const handleDownload = async () => {
     if (isDownloading) return;
     setIsDownloading(true);
+    const requestId = analyticsId();
+    if (analyticsContext) {
+      if (failed.current) productAnalytics.capture("document_download_retry_clicked", analyticsContext);
+      productAnalytics.capture("document_download_clicked", { ...analyticsContext, request_id: requestId, attempt: ++attempts.current });
+    }
     try {
-      const requestId = typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const { downloadUrl, filename } = await onRequestDownload(requestId);
+      failed.current = false;
+      if (analyticsContext) productAnalytics.capture("document_download_url_issued", { ...analyticsContext, request_id: requestId });
       const anchor = document.createElement("a");
       anchor.href = downloadUrl;
       anchor.download = filename;
@@ -25,6 +40,8 @@ export function DeckDownloadButton({ onRequestDownload }: DeckDownloadButtonProp
       anchor.click();
       anchor.remove();
     } catch (err) {
+      failed.current = true;
+      if (analyticsContext) productAnalytics.capture("document_download_failed", { ...analyticsContext, request_id: requestId, failure_code: "download_request_failed" });
       console.error("Deck download failed", err);
       toast.error("Unable to download this deck. Please try again.");
     } finally {

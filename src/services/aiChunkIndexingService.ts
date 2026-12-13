@@ -1,3 +1,4 @@
+import type { AiChunkMetadata } from "./aiChunkMetadata.ts";
 import { withRetry } from "../utils/resilience.ts";
 import { AI_EMBEDDING_VECTOR_DIMENSIONS } from "./aiConfig.ts";
 import { getSupabase } from "./supabase.ts";
@@ -37,18 +38,7 @@ export interface AiChunkIndexRepositoryKey extends AiChunkIndexRepositoryScope {
   content_hash: string;
 }
 
-export interface AiChunkMetadata {
-  source_id: string;
-  deck_id: string;
-  file_type: string | null;
-  folder_id: string | null;
-  folder_name: string | null;
-  source_chunk_index: number;
-  source_chunk_count: number;
-  char_start: number;
-  char_end: number;
-  text_length: number;
-}
+export type { AiChunkMetadata } from "./aiChunkMetadata.ts";
 
 export interface AiChunkDraft {
   scope_type: AiScopeType;

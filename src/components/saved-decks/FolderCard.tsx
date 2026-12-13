@@ -1,3 +1,4 @@
+import { rowAction } from "../ui/button-variants";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Folder, FolderPlus, Edit2, Tag, Trash2 } from "lucide-react";
 import { motion } from "framer-motion";
@@ -148,7 +149,7 @@ export const FolderCard = memo(function FolderCard({
                 type="button"
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Edit folder tags"
-                className="flex h-8 w-8 items-center justify-center rounded-md border border-ui-border bg-ui-surface text-ui-muted shadow-[var(--ui-shadow-control)] transition-colors hover:border-ui-primary/30 hover:bg-ui-subtle hover:text-ui-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
+                className={rowAction()}
               >
                 <Tag size={14} />
               </button>
@@ -185,7 +186,7 @@ export const FolderCard = memo(function FolderCard({
             onEdit?.(folder);
           }}
           aria-label="Edit folder"
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-ui-border bg-ui-surface text-ui-muted shadow-[var(--ui-shadow-control)] transition-colors hover:border-ui-warning/40 hover:bg-ui-warning/10 hover:text-ui-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
+          className={rowAction()}
         >
           <Edit2 size={14} />
         </button>
@@ -196,7 +197,7 @@ export const FolderCard = memo(function FolderCard({
             onDelete?.(folder);
           }}
           aria-label="Delete folder"
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-ui-border bg-ui-surface text-ui-muted shadow-[var(--ui-shadow-control)] transition-colors hover:border-ui-destructive/40 hover:bg-ui-destructive/10 hover:text-ui-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
+          className={rowAction({ tone: "danger" })}
         >
           <Trash2 size={14} />
         </button>

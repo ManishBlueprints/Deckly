@@ -1,3 +1,4 @@
+import { useProductMilestone } from "../../hooks/useProductMilestone";
 import { useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
@@ -30,6 +31,8 @@ export function ProfileOnboardingFlow({
     onboardingStep === "about-you" || stage === "about-you"
       ? "about-you"
       : "workspace";
+
+  useProductMilestone("onboarding_viewed", profile ? `${profile.id}:${currentStep}` : undefined, Boolean(profile), { source_surface: "onboarding", workspace_id: profile?.id, plan: profile?.tier, step: currentStep });
 
   if (currentStep === "workspace") {
     return (

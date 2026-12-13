@@ -147,6 +147,6 @@ export const ContentTour: React.FC = () => {
   };
 
   return (
-    <JoyrideWrapper steps={steps} run={run} onEvent={handleJoyrideEvent} />
+    <JoyrideWrapper tourId="ContentTour" steps={steps} run={run} onEvent={handleJoyrideEvent} />
   );
 };

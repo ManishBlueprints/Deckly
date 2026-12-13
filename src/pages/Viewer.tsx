@@ -163,6 +163,7 @@ function Viewer() {
   const { data: isSaved = false } = useIsDeckSaved(deck?.id, session?.user?.id);
   const saveToLibraryMutation = useSaveToLibraryMutation(session?.user?.id);
   const aiSummary = useAiSummaryPanel({
+    sourceSurface: "deck_viewer",
     onRequireAuth: () => {
       setAuthModalMessage("Sign in to keep chatting with the AI summary.");
       setShowAuthModal(true);
@@ -250,6 +251,7 @@ function Viewer() {
 
   const handleSave = async () => {
     if (!deck) return;
+    if (!isSaved) productAnalytics.capture("library_save_clicked", { source_surface: "deck_viewer", deck_id: deck.id, item_type: "deck" });
 
     if (!session) {
       localStorage.setItem("pending_save_deck_id", deck.id);
@@ -406,8 +408,10 @@ function Viewer() {
                   analyticsService.trackDeckView(deck);
                 }
                 captureCreatorFirstExternalView({ deck, isOwner });
+                return true;
               } catch {
                 setError("Failed to unlock document payload.");
+                return false;
               }
             }}
           />
@@ -419,7 +423,7 @@ function Viewer() {
             className="flex-1 flex flex-col items-stretch relative"
           >
             <div className="absolute top-4 right-4 md:top-6 md:right-6 z-[var(--ui-layer-viewer)] flex flex-col items-end gap-2">
-              {deck.allow_download ? <DeckDownloadButton onRequestDownload={requestDownload} /> : null}
+              {deck.allow_download ? <DeckDownloadButton analyticsContext={{ source_surface: "deck_viewer", workspace_id: deck.user_id, deck_id: deck.id, link_id: deck.deck_link_id, file_type: deck.file_type }} onRequestDownload={requestDownload} /> : null}
               {refreshWarning ? (
                 <div className="max-w-md rounded-md border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
                   {refreshWarning}

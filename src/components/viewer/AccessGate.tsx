@@ -1,3 +1,4 @@
+import { productAnalytics, type FeatureContext } from "../../services/productAnalytics";
 import React, { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mail, Lock, ArrowRight, AlertCircle, ShieldCheck } from "lucide-react";
@@ -9,7 +10,8 @@ import { Button } from "../ui/button";
 
 interface AccessGateProps {
   deck: Deck;
-  onAccessGranted: (email?: string, password?: string) => void;
+  analyticsContext?: FeatureContext;
+  onAccessGranted: (email?: string, password?: string) => Promise<boolean>;
   onVerifyPassword?: (password: string) => Promise<boolean>;
   sessionEmail?: string; // pre-fill from logged-in user or undefined
 }
@@ -18,10 +20,39 @@ const EMAIL_CACHE_TTL = 24 * 60 * 60 * 1000;
 
 const AccessGate: React.FC<AccessGateProps> = ({
   deck,
+  analyticsContext,
   onAccessGranted,
   onVerifyPassword,
   sessionEmail,
 }) => {
+  const gateContext = { ...(analyticsContext ?? { source_surface: "deck_viewer" as const, workspace_id: deck.user_id, deck_id: deck.id }),
+    gate_type: deck.require_email && deck.require_password ? "email_password" as const : deck.require_password ? "password" as const : "email" as const };
+  const unlocking = React.useRef<string | null>(null);
+  const grantAccess = async (resolvedEmail?: string, resolvedPassword?: string, accessMethod: "cached" | "submitted" = "submitted") => {
+    if (unlocking.current === deck.id) return;
+    unlocking.current = deck.id;
+    setIsVerifying(true);
+    try {
+      if (await onAccessGranted(resolvedEmail, resolvedPassword)) {
+        if (resolvedEmail && accessMethod === "submitted") saveEmailToCache(resolvedEmail);
+        productAnalytics.capture("access_gate_granted", { ...gateContext, access_method: accessMethod });
+        return;
+      }
+    } catch {
+      setError("Unable to unlock content. Please try again.");
+    } finally {
+      setIsVerifying(false);
+    }
+    if (unlocking.current === deck.id) unlocking.current = null;
+    productAnalytics.capture("access_gate_failed", { ...gateContext, step, failure_code: "payload_failed" });
+  };
+  const observedDeck = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (observedDeck.current === deck.id) return;
+    observedDeck.current = deck.id;
+    productAnalytics.capture("access_gate_viewed", gateContext);
+  });
+
   const EMAIL_CACHE_KEY = useMemo(
     () => `deckly_email_${deck.id}`,
     [deck.id],
@@ -63,7 +94,7 @@ const AccessGate: React.FC<AccessGateProps> = ({
     const needsPassword = !!deck.require_password;
 
     if ((!needsEmail || hasEmail) && !needsPassword) {
-      onAccessGranted(hasEmail ? email : undefined, undefined);
+      void grantAccess(hasEmail ? email : undefined, undefined, "cached");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deck.id]);
@@ -87,6 +118,7 @@ const AccessGate: React.FC<AccessGateProps> = ({
     if (isVerifying) return;
     setError(null);
 
+    productAnalytics.capture("access_gate_submitted", { ...gateContext, step });
     const isEmailStep = step === "email";
 
     if (isEmailStep) {
@@ -94,6 +126,7 @@ const AccessGate: React.FC<AccessGateProps> = ({
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       
       if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
+        productAnalytics.capture("access_gate_failed", { ...gateContext, step, failure_code: "invalid_email" });
         setError("Please enter a valid email address.");
         return;
       }
@@ -107,8 +140,7 @@ const AccessGate: React.FC<AccessGateProps> = ({
       if (deck.require_password) {
         setStep("password");
       } else {
-        saveEmailToCache(finalEmail);
-        onAccessGranted(finalEmail, undefined);
+        await grantAccess(finalEmail, undefined);
       }
     } else {
       try {
@@ -118,12 +150,13 @@ const AccessGate: React.FC<AccessGateProps> = ({
           : await deckService.checkDeckPassword(null, deck.slug, password);
 
         if (isValid) {
-          if (email) saveEmailToCache(email);
-          onAccessGranted(email || undefined, password);
+          await grantAccess(email || undefined, password);
         } else {
+          productAnalytics.capture("access_gate_failed", { ...gateContext, step, failure_code: "incorrect_password" });
           setError("Incorrect password. Please try again.");
         }
       } catch (err) {
+        productAnalytics.capture("access_gate_failed", { ...gateContext, step, failure_code: "verification_failed" });
         console.error("Verification error:", err);
         setError("Failed to verify password. Please try again.");
       } finally {

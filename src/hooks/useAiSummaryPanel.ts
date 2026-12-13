@@ -1,3 +1,5 @@
+import { analyticsId } from "../utils/analyticsId";
+import { productAnalytics, type AnalyticsSourceSurface } from "../services/productAnalytics";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -23,6 +25,7 @@ export interface AiSummaryPanelMetaItem {
 }
 
 export interface UseAiSummaryPanelOptions {
+  sourceSurface?: AnalyticsSourceSurface;
   onRequireAuth: () => void;
   isGuest: boolean;
   tier?: Tier;
@@ -122,6 +125,7 @@ const getSummaryText = (result: AiSummaryInitialResult | null): string | null =>
 
 export function useAiSummaryPanel({
   onRequireAuth,
+  sourceSurface = "saved_library",
   isGuest,
   tier,
 }: UseAiSummaryPanelOptions) {
@@ -138,6 +142,8 @@ export function useAiSummaryPanel({
     useState<AiSummaryPanelState["summaryNoticeTone"]>("default");
   const activeRequestKeyRef = useRef<string | null>(null);
 
+  const failedSummaryScope = useRef<string | null>(null);
+  const failedChatScope = useRef<string | null>(null);
   const isChatLocked = isGuest;
 
   const setResultState = useCallback((result: AiSummaryInitialResult) => {
@@ -154,6 +160,8 @@ export function useAiSummaryPanel({
     scope: AiSummaryPanelScope,
   ): Promise<AiSummaryInitialResult | null> => {
     const requestKey = `${scope.scope_type}:${scope.scope_id}`;
+    const requestId = analyticsId();
+    if (failedSummaryScope.current === requestKey) productAnalytics.capture("ai_summary_retry_clicked", { source_surface: sourceSurface, scope_type: scope.scope_type, scope_id: scope.scope_id, plan: tier, auth_state: isGuest ? "guest" : "signed_in" });
     setActiveScope(scope);
     setIsOpen(true);
 
@@ -161,10 +169,11 @@ export function useAiSummaryPanel({
       scope_type: scope.scope_type,
       scope_id: scope.scope_id,
       scope_label: scope.scope_label ?? null,
+      source_surface: sourceSurface, plan: tier, request_id: requestId,
       auth_state: isGuest ? "guest" : "signed_in",
     });
 
-    activeRequestKeyRef.current = requestKey;
+    activeRequestKeyRef.current = requestId;
     setChatMessages([]);
     setChatInputValue("");
     setIsSummaryLoading(true);
@@ -177,14 +186,11 @@ export function useAiSummaryPanel({
         scope_id: scope.scope_id,
         title: scope.scope_label ?? null,
       });
-      if (activeRequestKeyRef.current !== requestKey) {
-        return result;
-      }
-      setResultState(result);
       analyticsService.trackAiSummaryResolved({
         scope_type: scope.scope_type,
         scope_id: scope.scope_id,
         scope_label: scope.scope_label ?? null,
+        source_surface: sourceSurface, plan: tier, request_id: requestId,
         auth_state: isGuest ? "guest" : "signed_in",
         status: result.status,
         cache_state: result.cache.state,
@@ -196,26 +202,31 @@ export function useAiSummaryPanel({
         quota_remaining: result.usage.quota?.remaining ?? null,
         quota_scope: result.usage.quota?.scope ?? null,
       });
+      if (activeRequestKeyRef.current === requestId) {
+        failedSummaryScope.current = null;
+        setResultState(result);
+      }
       return result;
     } catch (error) {
-      if (activeRequestKeyRef.current !== requestKey) {
-        return null;
-      }
       analyticsService.trackAiSummaryResolved({
         scope_type: scope.scope_type,
         scope_id: scope.scope_id,
         scope_label: scope.scope_label ?? null,
+        source_surface: sourceSurface, plan: tier, request_id: requestId,
         auth_state: isGuest ? "guest" : "signed_in",
         status: "error",
+        failure_code: "summary_failed",
         error_message: error instanceof Error ? error.message : String(error),
       });
+      if (activeRequestKeyRef.current !== requestId) return null;
+      failedSummaryScope.current = requestKey;
       throw error;
     } finally {
-      if (activeRequestKeyRef.current === requestKey) {
+      if (activeRequestKeyRef.current === requestId) {
         setIsSummaryLoading(false);
       }
     }
-  }, [isGuest, setResultState]);
+  }, [isGuest, setResultState, tier, sourceSurface]);
 
   const submitChat = useCallback(async () => {
     if (!activeScope || !summaryResult) return;
@@ -227,10 +238,14 @@ export function useAiSummaryPanel({
       return;
     }
 
+    const chatRequestId = analyticsId();
+    const chatScopeKey = `${activeScope.scope_type}:${activeScope.scope_id}`;
+    if (failedChatScope.current === chatScopeKey) productAnalytics.capture("ai_summary_chat_retry_clicked", { source_surface: sourceSurface, scope_type: activeScope.scope_type, scope_id: activeScope.scope_id, plan: tier });
     analyticsService.trackAiSummaryChatSubmitted({
       scope_type: activeScope.scope_type,
       scope_id: activeScope.scope_id,
       scope_label: activeScope.scope_label ?? null,
+      source_surface: sourceSurface, plan: tier, request_id: chatRequestId,
       auth_state: isGuest ? "guest" : "signed_in",
     });
 
@@ -245,6 +260,7 @@ export function useAiSummaryPanel({
     setChatInputValue("");
 
     try {
+      failedChatScope.current = null;
       const result: AiSummaryChatResult = await aiSummaryService.sendChatMessage({
         scope_type: activeScope.scope_type,
         scope_id: activeScope.scope_id,
@@ -267,12 +283,14 @@ export function useAiSummaryPanel({
         scope_type: activeScope.scope_type,
         scope_id: activeScope.scope_id,
         scope_label: activeScope.scope_label ?? null,
+        source_surface: sourceSurface, plan: tier, request_id: chatRequestId,
         auth_state: isGuest ? "guest" : "signed_in",
         status: "completed",
         session_id: result.session_id,
         message_count: Array.isArray(result.messages) ? result.messages.length : null,
       });
     } catch (error) {
+      failedChatScope.current = chatScopeKey;
       const status = (error as { status?: number } | null)?.status;
       setChatMessages((prev) => prev.filter((message) => message.id !== userMessageId));
       setChatInputValue(question);
@@ -284,6 +302,7 @@ export function useAiSummaryPanel({
         scope_type: activeScope.scope_type,
         scope_id: activeScope.scope_id,
         scope_label: activeScope.scope_label ?? null,
+        source_surface: sourceSurface, plan: tier, request_id: chatRequestId,
         auth_state: isGuest ? "guest" : "signed_in",
         status: status === 401 || status === 403 ? "auth_required" : "error",
         error_message: error instanceof Error ? error.message : String(error),
@@ -293,6 +312,7 @@ export function useAiSummaryPanel({
           scope_type: activeScope.scope_type,
           scope_id: activeScope.scope_id,
           scope_label: activeScope.scope_label ?? null,
+          source_surface: sourceSurface, plan: tier, request_id: chatRequestId,
           auth_state: isGuest ? "guest" : "signed_in",
           status: "chat_locked",
         });
@@ -301,7 +321,7 @@ export function useAiSummaryPanel({
     } finally {
       setIsChatLoading(false);
     }
-  }, [activeScope, chatInputValue, isGuest, onRequireAuth, summaryResult]);
+  }, [activeScope, chatInputValue, isGuest, onRequireAuth, summaryResult, tier, sourceSurface]);
 
   const state: AiSummaryPanelState = {
     isOpen,

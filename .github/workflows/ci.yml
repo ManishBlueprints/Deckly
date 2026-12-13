@@ -10,6 +10,28 @@ permissions:
   contents: read
 
 jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.7.2
+      - name: Check Edge Functions and exercise cleanup and billing
+        working-directory: supabase/functions
+        run: |
+          deno check --frozen */index.ts
+          deno test --frozen --allow-env _shared/*.test.ts cleanup-document-processing/cleanup.test.ts
+      - name: Replay migrations on a disposable local stack
+        run: npx --no-install supabase db start
+      - run: npm run test:db
+
   build:
     runs-on: ubuntu-latest
     env:

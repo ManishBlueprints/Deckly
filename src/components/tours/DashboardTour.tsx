@@ -129,6 +129,6 @@ export const DashboardTour: React.FC = () => {
   if (!run) return null;
 
   return (
-    <JoyrideWrapper steps={steps} run={run} onEvent={handleJoyrideEvent} />
+    <JoyrideWrapper tourId="DashboardTour" steps={steps} run={run} onEvent={handleJoyrideEvent} />
   );
 };

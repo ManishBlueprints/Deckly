@@ -6,6 +6,11 @@
 @tailwind utilities;
 
 @layer base {
+  /* Keep custom strokes on illustrations and small indicators. */
+  :where(svg.lucide[stroke-width="2"]) {
+    stroke-width: 1.8;
+  }
+
   :root {
     --ui-canvas: 247 250 248;
     --ui-surface: 255 255 255;
@@ -316,4 +321,11 @@
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
     background: hsla(145, 80%, 62%, 0.5);
   }
+}
+
+/* The workspace sidebar can open or close independently of the viewport. */
+.deck-table { display: none; }
+@container (min-width: 1020px) {
+  .deck-cards { display: none; }
+  .deck-table { display: block; }
 }

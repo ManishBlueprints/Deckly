@@ -25,7 +25,7 @@ export function TagChip({ tag, className, size = "sm" }: TagChipProps) {
       )}
       style={colorVariables}
     >
-      {tag.name}
+      <span className="truncate" title={tag.name}>{tag.name}</span>
     </span>
   );
 }

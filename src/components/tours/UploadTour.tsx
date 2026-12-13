@@ -69,7 +69,7 @@ export function UploadTour() {
   };
 
   return (
-    <JoyrideWrapper
+    <JoyrideWrapper tourId="UploadTour"
       steps={steps}
       run={shouldRun}
       onEvent={handleJoyrideEvent}

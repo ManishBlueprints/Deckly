@@ -77,7 +77,7 @@ const interactionStories = [
         name: "Expand links for Series A Narrative",
       }).click();
       await expect(
-        page.getByTestId("deck-link-panel-deck-series-a").locator(":visible")
+        page.getByTestId("deck-link-panel-deck-series-a").filter({ visible: true })
           .first(),
       ).toBeVisible();
     },
@@ -137,7 +137,57 @@ async function checkStoryA11y(
   }
 }
 
+test("sharing controls keep the default link active on cancel", async ({ page }) => {
+  await openStory(page, "screens-workspace--content-populated", "dark", { width: 1440, height: 900 });
+  await page.getByRole("button", { name: "Expand links for Series A Narrative" }).click();
+  const panel = page.getByTestId("deck-link-panel-deck-series-a").filter({ visible: true }).first();
+  const sharing = panel.getByRole("switch", { name: "Enable sharing for Default link" });
+  await expect(sharing).toBeChecked();
+  await sharing.click();
+  const disable = page.getByRole("alertdialog", { name: "Disable Default Link" });
+  await disable.getByRole("button", { name: "Cancel" }).click();
+  await expect(sharing).toBeChecked();
+  const remove = panel.getByRole("button", { name: "Delete link Default link" });
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await remove.click();
+  await page.getByRole("alertdialog", { name: "Delete Link" }).getByRole("button", { name: "Cancel" }).click();
+  await expect(sharing).toBeChecked();
+});
+
 for (const theme of ["light", "dark"] as const) {
+  for (const width of [390, 1440]) {
+    test(`document analytics ${theme} ${width}`, async ({ page }, testInfo) => {
+      await openStory(page, "screens-workspace--document-analytics", theme, { width, height: 960 });
+      await expect(page.getByText("1m 26s", { exact: true })).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath("overview.png") });
+      for (const [tab, expected] of [
+        ["Visits", "Slide views, including repeat visits"],
+        ["Duration", "37.1s"],
+        ["Drop-off", "28.3%"],
+        ["Saves", "Maya Shah"],
+        ["Locations", "Bengaluru, India"],
+        ["Links", "18.8%"],
+      ]) {
+        await page.getByRole("tab", { name: tab, exact: true }).click();
+        await expect(page.getByRole("tabpanel").getByText(expected, { exact: true })).toBeVisible();
+        await checkStoryA11y(page, "[role=tabpanel]");
+        if (tab === "Links") await page.screenshot({ path: testInfo.outputPath("links.png") });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+      await page.getByRole("tab", { name: "Visits" }).click();
+      await page.getByLabel("Engaged only").check();
+      const visitor = page.getByRole("button", { name: /maya.shah@/ });
+      await expect(visitor.getByText("Revisited")).toBeVisible();
+      await visitor.click();
+      await expect(page.getByText("Total time per slide")).toBeVisible();
+      await expect(visitor.getByText("Revisited")).toHaveCount(0);
+      await expect(page.getByText("Extended viewing", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Show 1 more" }).click();
+      await checkStoryA11y(page);
+      await page.screenshot({ path: testInfo.outputPath("analytics.png"), fullPage: true });
+    });
+  }
+
   for (const story of stories) {
     test(`${story} ${theme} desktop`, async ({ page }) => {
       await openStory(page, story, theme, { width: 1440, height: 1024 });
