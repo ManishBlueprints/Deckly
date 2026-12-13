@@ -7,20 +7,24 @@ import { useSaveDataRoomNoteMutation } from "./useDataRoomViewerQueries";
 import { useSaveNoteMutation } from "./useViewerQueries";
 
 const services = vi.hoisted(() => ({
+  getSessionUserId: vi.fn(),
   saveDeckNote: vi.fn(),
   saveRoomNote: vi.fn(),
   saveToLibrary: vi.fn(),
 }));
 
+vi.mock("../services/authSession", () => ({ getSessionUserId: services.getSessionUserId }));
 vi.mock("../services/deckService", () => ({ deckService: { saveToLibrary: services.saveToLibrary } }));
 vi.mock("../services/noteService", () => ({ noteService: { saveNote: services.saveDeckNote } }));
 vi.mock("../services/roomNoteService", () => ({ roomNoteService: { saveNote: services.saveRoomNote } }));
 vi.mock("../services/dataRoomLibraryService", () => ({ dataRoomLibraryService: {} }));
 
-it.each([
+const saveHooks = [
   { scope: "document", useSaveNote: useSaveNoteMutation, write: services.saveDeckNote },
   { scope: "room", useSaveNote: useSaveDataRoomNoteMutation, write: services.saveRoomNote },
-])("commits $scope notes in submission order while allowing another note to save", async ({ useSaveNote, write }) => {
+] as const;
+
+it.each(saveHooks)("commits $scope notes in submission order while allowing another note to save", async ({ useSaveNote, write }) => {
   write.mockReset();
   services.saveToLibrary.mockResolvedValue(undefined);
   let finishOlderWrite!: () => void;
@@ -51,4 +55,24 @@ it.each([
     });
   }
   expect(committed.get("first")).toBe("Newer edit");
+});
+
+it.each(saveHooks)("discards a pending $scope flush when the active account changes", async ({ useSaveNote, write }) => {
+  write.mockReset().mockResolvedValue(undefined);
+  services.saveToLibrary.mockClear().mockResolvedValue(undefined);
+  const client = new QueryClient();
+  const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children);
+  const { result } = renderHook(() => useSaveNote("reader", "original"), { wrapper });
+
+  services.getSessionUserId.mockResolvedValue("other-reader");
+  await act(async () => {
+    await expect(result.current.mutateAsync({ content: "Private draft", verifyAccount: true }))
+      .rejects.toThrow("Active account changed");
+  });
+  expect(write).not.toHaveBeenCalled();
+  expect(services.saveToLibrary).not.toHaveBeenCalled();
+
+  services.getSessionUserId.mockResolvedValue("reader");
+  await act(() => result.current.mutateAsync({ content: "Private draft", verifyAccount: true }));
+  expect(write).toHaveBeenCalledExactlyOnceWith("original", "Private draft", "reader");
 });

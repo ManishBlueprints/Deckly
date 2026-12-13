@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dataRoomLibraryService } from "../services/dataRoomLibraryService";
 import { roomNoteService } from "../services/roomNoteService";
+import { getSessionUserId } from "../services/authSession";
 import { DataRoom } from "../types";
 
 const viewerQueryKeys = {
@@ -91,7 +92,7 @@ export function useSaveDataRoomNoteMutation(userId: string | undefined, dataRoom
   return useMutation({
     mutationKey,
     scope: { id: JSON.stringify(mutationKey) },
-    mutationFn: ({ content }: { content: string }) => {
+    mutationFn: ({ content }: { content: string; verifyAccount?: boolean }) => {
       if (!userId) {
         return Promise.reject(new Error("User must be authenticated to save notes"));
       }
@@ -100,8 +101,11 @@ export function useSaveDataRoomNoteMutation(userId: string | undefined, dataRoom
       }
       return roomNoteService.saveNote(dataRoomId, content, userId);
     },
-    onMutate: async ({ content }) => {
+    onMutate: async ({ content, verifyAccount }) => {
       if (!userId || !dataRoomId) return {};
+      if (verifyAccount && await getSessionUserId() !== userId) {
+        throw new Error("Active account changed");
+      }
 
       const queryKey = viewerQueryKeys.roomNotes(dataRoomId, userId);
       await queryClient.cancelQueries({ queryKey });

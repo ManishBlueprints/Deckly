@@ -183,7 +183,18 @@ type AiProviderMessageContent = string | Array<{
 }>;
 type AiProviderMessage = { role: AiProviderMessageRole; content: AiProviderMessageContent };
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  signal?.throwIfAborted();
+  const timer = setTimeout(() => {
+    signal?.removeEventListener("abort", abort);
+    resolve();
+  }, ms);
+  function abort() {
+    clearTimeout(timer);
+    reject(signal?.reason);
+  }
+  signal?.addEventListener("abort", abort, { once: true });
+});
 
 const isRetryableProviderStatus = (status: number): boolean =>
   status === 408 || status === 409 || status === 429 || status >= 500;
@@ -199,23 +210,30 @@ const createProviderError = (
   retryable,
 });
 
-const fetchWithTimeout = async (
+const fetchJsonWithTimeout = async (
   input: string | URL | Request,
   init: RequestInit,
-): Promise<Response> => {
+): Promise<{ response: Response; payload: unknown }> => {
+  const parentSignal = init.signal;
+  parentSignal?.throwIfAborted();
   const controller = new AbortController();
+  const signal = parentSignal ? AbortSignal.any([parentSignal, controller.signal]) : controller.signal;
   const timeoutId = setTimeout(
     () => controller.abort(),
     AI_PROVIDER_REQUEST_TIMEOUT_MS,
   );
 
   try {
-    return await fetch(input, {
-      ...init,
-      signal: controller.signal,
+    const response = await fetch(input, { ...init, signal });
+    const payload: unknown = await response.json().catch(error => {
+      if (error instanceof SyntaxError) return null;
+      throw error;
     });
+    signal.throwIfAborted();
+    return { response, payload };
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    parentSignal?.throwIfAborted();
+    if (controller.signal.aborted) {
       throw createProviderError(
         `AI provider request timed out after ${AI_PROVIDER_REQUEST_TIMEOUT_MS}ms.`,
         null,
@@ -236,15 +254,18 @@ type AiCompletionRequest = {
   model: string;
   messages: AiProviderMessage[];
   chat?: boolean;
+  signal?: AbortSignal;
 };
 
 const requestAiModel = async (args: AiCompletionRequest, maxRetries: number) => {
   let lastError: unknown = null;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    args.signal?.throwIfAborted();
     try {
-      const response = await fetchWithTimeout(AI_CHAT_COMPLETIONS_URL, {
+      const { response, payload } = await fetchJsonWithTimeout(AI_CHAT_COMPLETIONS_URL, {
         method: "POST",
+        signal: args.signal,
         headers: getAiProviderHeaders(),
         body: JSON.stringify({
           model: args.model,
@@ -254,7 +275,6 @@ const requestAiModel = async (args: AiCompletionRequest, maxRetries: number) => 
         }),
       });
 
-      const payload = await response.json().catch(() => null);
       if (!response.ok) {
         const message = payload && typeof payload === "object" && "error" in payload
           ? String(
@@ -298,6 +318,7 @@ const requestAiModel = async (args: AiCompletionRequest, maxRetries: number) => 
         usage: completion?.usage,
       };
     } catch (error) {
+      args.signal?.throwIfAborted();
       lastError = error;
 
       const maybeError = error as {
@@ -321,7 +342,7 @@ const requestAiModel = async (args: AiCompletionRequest, maxRetries: number) => 
         message: toErrorMessage(error),
       });
 
-      await sleep(AI_PROVIDER_RETRY_DELAY_MS * (attempt + 1));
+      await sleep(AI_PROVIDER_RETRY_DELAY_MS * (attempt + 1), args.signal);
     }
   }
 
@@ -330,6 +351,7 @@ const requestAiModel = async (args: AiCompletionRequest, maxRetries: number) => 
 
 const callAiProvider = (args: AiCompletionRequest) =>
   withFreeModelFallback(args.model, (model, isFallback) => {
+    args.signal?.throwIfAborted();
     if (isFallback) {
       logAiTelemetry("provider_model_fallback", { primary_model: args.model, fallback_model: model });
     }
@@ -1001,6 +1023,7 @@ const callOpenAiSummary = async (
 
   const payload = await callAiProvider({
     model: AI_SUMMARY_MODEL_IDENTIFIER,
+    signal: input.signal,
     messages: [
       { role: "system", content: summaryInstructions },
       { role: "user", content: userContent },

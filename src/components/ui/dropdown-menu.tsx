@@ -29,7 +29,7 @@ function DropdownMenuPortal({
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
-const itemHighlight = "focus:bg-ui-subtle data-[highlighted]:bg-ui-subtle";
+const itemHighlight = "focus:bg-ui-subtle data-[highlighted]:bg-ui-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ui-focus";
 
 const DropdownMenuSubTrigger = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubTrigger>,

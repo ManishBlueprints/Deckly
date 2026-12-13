@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deckService } from "../services/deckService";
 import { noteService } from "../services/noteService";
+import { getSessionUserId } from "../services/authSession";
 
 const viewerQueryKeys = {
     deckSaved: (deckId: string | undefined, userId: string | undefined) =>
@@ -94,7 +95,7 @@ export function useSaveNoteMutation(userId: string | undefined, deckId: string) 
     return useMutation({
         mutationKey,
         scope: { id: JSON.stringify(mutationKey) },
-        mutationFn: ({ content }: { content: string }) => {
+        mutationFn: ({ content }: { content: string; verifyAccount?: boolean }) => {
             if (!userId) {
                 return Promise.reject(new Error("User must be authenticated to save notes"));
             }
@@ -102,8 +103,11 @@ export function useSaveNoteMutation(userId: string | undefined, deckId: string) 
                 noteService.saveNote(deckId, content, userId)
             );
         },
-        onMutate: async ({ content }) => {
+        onMutate: async ({ content, verifyAccount }) => {
             if (!userId) return {};
+            if (verifyAccount && await getSessionUserId() !== userId) {
+                throw new Error("Active account changed");
+            }
 
             const noteQueryKey = viewerQueryKeys.investorNotes(deckId, userId);
             const savedQueryKey = viewerQueryKeys.deckSaved(deckId, userId);

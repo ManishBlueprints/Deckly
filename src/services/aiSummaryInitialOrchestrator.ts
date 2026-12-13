@@ -61,6 +61,7 @@ export interface AiSummaryGenerateInput {
   source_index?: number;
   total_sources?: number;
   pages?: Array<{ page_number: number; image_url?: string }>;
+  signal?: AbortSignal;
 }
 
 export interface AiSummaryInitialRequest extends AiScopeReference {
@@ -502,16 +503,17 @@ export const createAiSummaryInitialOrchestrator = (
         recursiveSourceSummaries = await mapWithConcurrency(
           resolution.included_sources,
           3,
-          async (source, index) => {
-          const sourceResult = await dependencies.generateSummary({
-            mode: "source",
-            scope: resolution,
-            content: source.normalized_text,
-            source_title: source.title,
-            source_index: index + 1,
-            total_sources: resolution.included_sources.length,
-            pages: source.pages,
-          });
+          async (source, index, signal) => {
+            const sourceResult = await dependencies.generateSummary({
+              mode: "source",
+              scope: resolution,
+              content: source.normalized_text,
+              source_title: source.title,
+              source_index: index + 1,
+              total_sources: resolution.included_sources.length,
+              pages: source.pages,
+              signal,
+            });
 
             return `Source ${index + 1}: ${source.title}\n${normalizeSummaryText(sourceResult.summary_text)}`;
           },

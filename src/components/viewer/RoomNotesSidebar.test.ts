@@ -12,11 +12,15 @@ vi.mock("../../contexts/AuthContext", () => ({
 vi.mock("../../services/productAnalytics", () => ({ productAnalytics: { capture: mocks.capture } }));
 vi.mock("../../hooks/useDataRoomViewerQueries", () => ({
   useDataRoomNotes: () => ({ data: mocks.note, isLoading: false }),
-  useSaveDataRoomNoteMutation: () => ({ mutate: mocks.mutate, isPending: false, isError: false }),
+  useSaveDataRoomNoteMutation: (userId: string, roomId: string) => ({
+    mutate: (...args: unknown[]) => mocks.mutate(userId, roomId, ...args), isPending: false, isError: false,
+  }),
 }));
 vi.mock("../../hooks/useViewerQueries", () => ({
   useInvestorNotes: () => ({ data: mocks.note, isLoading: false }),
-  useSaveNoteMutation: () => ({ mutate: mocks.mutate, isPending: false, isError: false }),
+  useSaveNoteMutation: (userId: string, deckId: string) => ({
+    mutate: (...args: unknown[]) => mocks.mutate(userId, deckId, ...args), isPending: false, isError: false,
+  }),
 }));
 
 afterEach(() => {
@@ -28,26 +32,45 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it.each([
-  ["room", (props: { isOpen: boolean; onClose: () => void; onRequireAuth: () => void }) =>
-    createElement(RoomNotesSidebar, { ...props, dataRoomId: "room" })],
-  ["document", (props: { isOpen: boolean; onClose: () => void; onRequireAuth: () => void }) =>
-    createElement(NotesSidebar, { ...props, deckId: "deck" })],
-] as const)("discards the previous account's draft and pending save in %s notes", (scope, sidebar) => {
+const sidebars = [
+  ["room", (resourceId: string) =>
+    createElement(RoomNotesSidebar, { isOpen: true, onClose: vi.fn(), onRequireAuth: vi.fn(), dataRoomId: resourceId })],
+  ["document", (resourceId: string) =>
+    createElement(NotesSidebar, { isOpen: true, onClose: vi.fn(), onRequireAuth: vi.fn(), deckId: resourceId })],
+] as const;
+
+it.each(sidebars)("keeps the previous account's %s draft out of the new reader's editor and save queue", (scope, sidebar) => {
   vi.useFakeTimers();
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
-  const props = { isOpen: true, onClose: vi.fn(), onRequireAuth: vi.fn() };
-  const { rerender } = render(sidebar(props));
+  const { rerender } = render(sidebar("original"));
   const editor = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: `Private ${scope} note` });
   fireEvent.change(editor(), { target: { value: "Private draft" } });
 
   mocks.userId = "other-reader";
   mocks.note = "Other account's saved note";
-  rerender(sidebar(props));
+  rerender(sidebar("original"));
 
   expect(editor().value).toBe("Other account's saved note");
   act(() => vi.advanceTimersByTime(1_000));
-  expect(mocks.mutate).not.toHaveBeenCalled();
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith(
+    "reader", "original", { content: "Private draft", verifyAccount: true }, expect.anything(),
+  );
+});
+
+it.each(sidebars)("flushes the most recent %s draft to its original resource on navigation", (scope, sidebar) => {
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const { rerender } = render(sidebar("original"));
+  const editor = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: `Private ${scope} note` });
+  fireEvent.change(editor(), { target: { value: "Earlier edit" } });
+  fireEvent.change(editor(), { target: { value: "Latest edit" } });
+  rerender(sidebar("next"));
+
+  expect(editor().value).toBe("Existing note");
+  act(() => vi.advanceTimersByTime(1_000));
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith(
+    "reader", "original", { content: "Latest edit", verifyAccount: true }, expect.anything(),
+  );
 });
 
 it("opens notes without focusing the editor on touch, then saves edits after dismissal", () => {
@@ -74,5 +97,7 @@ it("opens notes without focusing the editor on touch, then saves edits after dis
   expect(screen.queryByRole("dialog")).toBeNull();
   act(() => vi.advanceTimersByTime(1_000));
   expect(document.activeElement).toBe(trigger);
-  expect(mocks.mutate).toHaveBeenCalledWith({ content: "An edited note" }, expect.anything());
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith(
+    "reader", "room", { content: "An edited note" }, expect.anything(),
+  );
 });

@@ -14,7 +14,7 @@ interface PrivateNotesDialogProps {
   isSaving: boolean;
   saveFailed: boolean;
   onBeginEdit: () => void;
-  saveNote: (content: string, onSuccess: () => void) => void;
+  saveNote: (content: string, onSuccess: () => void, verifyAccount?: boolean) => void;
 }
 
 export function PrivateNotesDialog({
@@ -22,14 +22,21 @@ export function PrivateNotesDialog({
   isSaving, saveFailed, onBeginEdit, saveNote,
 }: PrivateNotesDialogProps) {
   const [content, setContent] = useState("");
-  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSave = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    run: (verifyAccount?: boolean) => void;
+  } | null>(null);
   const draft = useRef<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLElement | null>(null);
 
   useEffect(() => () => {
-    if (saveTimeoutRef.current !== null) clearTimeout(saveTimeoutRef.current);
+    const pending = pendingSave.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pendingSave.current = null;
+    pending.run(true);
   }, []);
 
   useEffect(() => {
@@ -42,15 +49,17 @@ export function PrivateNotesDialog({
     (newContent: string) => {
       if (!hasSession) return;
 
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
-
-      saveTimeoutRef.current = setTimeout(() => {
+      if (pendingSave.current) clearTimeout(pendingSave.current.timer);
+      const run = (verifyAccount?: boolean) => {
         saveNote(newContent, () => {
           if (draft.current === newContent) draft.current = null;
-        });
+        }, verifyAccount);
+      };
+      const timer = setTimeout(() => {
+        pendingSave.current = null;
+        run();
       }, 1000);
+      pendingSave.current = { timer, run };
     },
     [hasSession, saveNote],
   );

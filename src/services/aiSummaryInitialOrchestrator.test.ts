@@ -565,7 +565,7 @@ describe("aiSummaryInitialOrchestrator", () => {
     }
   });
 
-  it("keeps a failed recursive attempt exclusive until its active sources settle", async () => {
+  it("cancels active sources and keeps a failed recursive attempt exclusive until they settle", async () => {
     const base = createResolution();
     const text = "A".repeat(AI_SUMMARY_RECURSIVE_CHARACTER_THRESHOLD);
     const includedSources = ["A", "B", "C", "D"].map(id => ({
@@ -587,7 +587,13 @@ describe("aiSummaryInitialOrchestrator", () => {
       ...complete.map(finish => new Promise<AiSummaryProviderResult>(resolve => finish.mockImplementation(resolve))),
     ];
     const generateSummary = vi.fn(async (_input: AiSummaryGenerateInput) => providerResult);
-    provider.forEach(result => generateSummary.mockImplementationOnce(() => result));
+    const canceled = vi.fn();
+    provider.forEach(result => generateSummary.mockImplementationOnce(({ source_title, signal }) => {
+      if (source_title !== "A") {
+        signal?.addEventListener("abort", () => canceled(source_title), { once: true });
+      }
+      return result;
+    }));
 
     let cacheState: AiSummaryCacheLookupResult["state"] = "miss";
     const claimCache = vi.fn(async () => {
@@ -617,7 +623,7 @@ describe("aiSummaryInitialOrchestrator", () => {
     await vi.waitFor(() => expect(generateSummary).toHaveBeenCalledTimes(3));
 
     fail(failure);
-    await Promise.resolve();
+    await vi.waitFor(() => expect(canceled.mock.calls).toEqual([["B"], ["C"]]));
     complete[0](providerResult);
     expect((await orchestrator.summarize(request)).status).toBe("generating");
     expect(claimCache).toHaveBeenCalledTimes(1);

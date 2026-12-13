@@ -1,18 +1,22 @@
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   concurrency: number,
-  worker: (item: T, index: number) => Promise<R>,
+  worker: (item: T, index: number, signal: AbortSignal) => Promise<R>,
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
+  const controller = new AbortController();
   let nextIndex = 0;
   let failure: { error: unknown } | undefined;
   const run = async () => {
     while (!failure && nextIndex < items.length) {
       const index = nextIndex++;
       try {
-        results[index] = await worker(items[index], index);
+        results[index] = await worker(items[index], index, controller.signal);
       } catch (error) {
-        failure ??= { error };
+        if (!failure) {
+          failure = { error };
+          controller.abort();
+        }
       }
     }
   };

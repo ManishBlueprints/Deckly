@@ -48,7 +48,7 @@ export function DataRoomSidebar({
   };
 
   return (
-    <footer className="pointer-events-none absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] right-2 z-40 w-[calc(100%-11.25rem)] max-w-sm sm:right-4 md:w-auto md:min-w-64">
+    <footer className="pointer-events-none absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] right-2 z-40 w-[calc(100%-11.25rem)] max-w-sm sm:right-4 md:w-auto md:min-w-64 md:max-w-[min(24rem,calc(50%-8rem))]">
       <div className="relative">
         {destination && (
           <div

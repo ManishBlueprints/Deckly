@@ -244,6 +244,26 @@ test("text contrast composites transparent and translucent colors over painted s
   expect(await measureTextContrast(page.getByText("Opaque background"))).toBeCloseTo(21);
 });
 
+for (const surface of ["shared", "owner"] as const) {
+  test(`room footer and page controls stay separate on ${surface}`, async ({ page }) => {
+    await openStory(page, `screens-workspace--room-summary-navigation-${surface}`, "light", { width: 390, height: 840 });
+    await page.getByRole("button", { name: "Next document" }).click();
+    const navigation = page.getByRole("navigation", { name: "Page navigation" });
+    const browse = page.getByRole("button", { name: "Browse documents" });
+    const footer = page.locator("footer").filter({ has: browse });
+    const previousPage = navigation.getByRole("button", { name: "Show previous document" });
+    await expect(previousPage).toBeEnabled();
+
+    for (const width of [320, 390, 640, 767, 768, 820, 1024, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 840 });
+      const [navBox, footerBox] = await Promise.all([navigation.boundingBox(), footer.boundingBox()]);
+      expect(navBox!.x + navBox!.width, `Controls meet the room footer at ${width}px`).toBeLessThan(footerBox!.x);
+      await previousPage.click({ trial: true });
+      await browse.click({ trial: true });
+    }
+  });
+}
+
 for (const theme of ["light", "dark"] as const) {
   for (const width of [390, 1440]) {
     test(`account actions preserve deletion confirmation in ${theme} mode at ${width}px`, async ({ page }) => {
@@ -336,6 +356,8 @@ for (const theme of ["light", "dark"] as const) {
     const settings = page.getByRole("menuitem", { name: "Workspace settings" });
     const profile = page.getByRole("menuitem", { name: "Profile" });
     const rest = await profile.evaluate(element => getComputedStyle(element).color);
+    const focusColor = await profile.evaluate(element =>
+      `rgb(${getComputedStyle(element).getPropertyValue("--ui-focus").trim().split(/\s+/).join(", ")})`);
     await settings.hover();
     await expect(settings).toHaveAttribute("data-highlighted", "");
     await expect(settings).toHaveCSS("color", rest);
@@ -344,6 +366,10 @@ for (const theme of ["light", "dark"] as const) {
     await expect(profile).toBeFocused();
     await expect(profile).toHaveAttribute("data-highlighted", "");
     await expect(profile).toHaveCSS("color", rest);
+    await expect(profile).toHaveCSS("outline-style", "solid");
+    await expect(profile).toHaveCSS("outline-width", "2px");
+    await expect(profile).toHaveCSS("outline-offset", "-2px");
+    await expect(profile).toHaveCSS("outline-color", focusColor);
     await expectTextContrast(profile);
   });
 
