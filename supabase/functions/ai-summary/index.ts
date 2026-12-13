@@ -329,7 +329,7 @@ const requestAiModel = async (args: AiCompletionRequest, maxRetries: number) => 
 };
 
 const callAiProvider = (args: AiCompletionRequest) =>
-  withFreeModelFallback(args.model, async (model, isFallback) => {
+  withFreeModelFallback(args.model, (model, isFallback) => {
     if (isFallback) {
       logAiTelemetry("provider_model_fallback", { primary_model: args.model, fallback_model: model });
     }

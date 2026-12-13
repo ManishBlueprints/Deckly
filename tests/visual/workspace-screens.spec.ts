@@ -105,6 +105,16 @@ async function openStory(
     `/iframe.html?id=${story}&viewMode=story&globals=theme:${theme}`,
   );
   await page.waitForLoadState("networkidle");
+  const storyError = page.locator("#error-message");
+  if (await storyError.isVisible()) {
+    if ((await storyError.innerText()).startsWith("Failed to fetch dynamically imported module:")) {
+      await page.reload();
+      await page.waitForLoadState("networkidle");
+    }
+    if (await storyError.isVisible()) {
+      throw new Error(`Storybook failed to render ${story}: ${await storyError.innerText()}`);
+    }
+  }
   await page.addStyleTag({
     content:
       "*, *::before, *::after { animation-duration: 0s !important; animation-delay: 0s !important; transition-duration: 0s !important; transition-delay: 0s !important; }",
@@ -136,6 +146,30 @@ async function checkStoryA11y(
     }
   }
 }
+
+test("recovers from a transient Storybook module load failure", async ({ page, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  let failedRequests = 0;
+  let storyNavigations = 0;
+  page.on("request", request => {
+    if (request.isNavigationRequest() && new URL(request.url()).pathname === "/iframe.html") {
+      storyNavigations += 1;
+    }
+  });
+  await page.route(
+    url => url.origin === origin && /\/assets\/WorkspaceScreens\.stories-[^/]+\.js$/.test(url.pathname),
+    async route => {
+      failedRequests += 1;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await openStory(page, "screens-workspace--profile-plan", "light", { width: 1440, height: 900 });
+  expect(failedRequests).toBe(1);
+  expect(storyNavigations).toBe(2);
+  await expect(page.getByRole("navigation", { name: "Profile settings" })
+    .getByRole("button", { name: "Account actions" })).toBeVisible();
+});
 
 test("sharing controls keep the default link active on cancel", async ({ page }) => {
   await openStory(page, "screens-workspace--content-populated", "dark", { width: 1440, height: 900 });
