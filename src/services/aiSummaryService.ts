@@ -1,6 +1,6 @@
 import { supabase } from "./supabase.ts";
 import type { AiSummaryInitialResult } from "./aiSummaryInitialOrchestrator.ts";
-import type { AiRoomAccess, AiScopeReference, AiScopeType } from "./aiScopeResolutionBuilder.ts";
+import type { AiDeckAccess, AiRoomAccess, AiScopeReference, AiScopeType } from "./aiScopeResolutionBuilder.ts";
 
 export interface AiSummaryChatMessage {
   id: string;
@@ -21,6 +21,7 @@ export interface AiSummaryChatResult {
 export interface AiSummaryRequest extends AiScopeReference {
   title?: string | null;
   room_access?: AiRoomAccess;
+  deck_access?: AiDeckAccess;
 }
 
 export interface AiSummaryChatRequest extends AiScopeReference {
@@ -29,6 +30,7 @@ export interface AiSummaryChatRequest extends AiScopeReference {
   title?: string | null;
   summary_text?: string | null;
   room_access?: AiRoomAccess;
+  deck_access?: AiDeckAccess;
 }
 
 interface AiExtractionResult extends AiScopeReference {
@@ -101,7 +103,7 @@ const invokeAiSummaryFunction = async (body: Record<string, unknown>) => {
 };
 
 const ensureExtractableText = async (
-  request: AiScopeReference & { room_access?: AiRoomAccess },
+  request: AiScopeReference & { room_access?: AiRoomAccess; deck_access?: AiDeckAccess },
 ): Promise<AiExtractionResult> => {
   const headers = await getAuthHeaders();
   const response = await fetch("/api/extract-document-text", {
@@ -135,6 +137,7 @@ export const aiSummaryService = {
       scope_type: request.scope_type,
       scope_id: request.scope_id,
       room_access: request.room_access,
+      deck_access: request.deck_access,
     });
 
     const { response, data } = await invokeAiSummaryFunction({
@@ -143,6 +146,7 @@ export const aiSummaryService = {
       scope_id: request.scope_id,
       title: request.title ?? null,
       room_access: request.room_access,
+      deck_access: request.deck_access,
     });
 
     if (!response.ok && response.status !== 429) {
@@ -166,6 +170,7 @@ export const aiSummaryService = {
       title: request.title ?? null,
       summary_text: request.summary_text ?? null,
       room_access: request.room_access,
+      deck_access: request.deck_access,
     });
 
     if (!response.ok) {

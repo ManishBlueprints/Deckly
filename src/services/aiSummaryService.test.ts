@@ -62,11 +62,22 @@ describe("aiSummaryService", () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({}));
     vi.stubGlobal("fetch", fetchMock);
     const { aiSummaryService } = await import("./aiSummaryService.ts");
-    const access = { handle: "owner", slug: "investors", password: "test-room-password" };
+    const access = { handle: "owner", slug: "investors", password: "test-room-password", email: "reader@example.invalid" };
     await aiSummaryService.summarizeScope({ scope_type: "deck", scope_id: "deck-1", room_access: access });
     expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(String(init.body)).room_access])).toEqual([
       ["/api/extract-document-text", access],
       ["http://localhost/functions/v1/ai-summary", access],
     ]);
+  });
+
+  it("forwards a completed deck gate to extraction and AI Summary", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "http://localhost");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "anon-key");
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    const { aiSummaryService } = await import("./aiSummaryService.ts");
+    const access = { handle: "owner", slug: "pitch", email: "reader@example.invalid" };
+    await aiSummaryService.summarizeScope({ scope_type: "deck", scope_id: "deck-1", deck_access: access });
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)).deck_access)).toEqual([access, access]);
   });
 });

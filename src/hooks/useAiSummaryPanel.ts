@@ -11,13 +11,14 @@ import { analyticsService } from "../services/analyticsService";
 import { TIER_CONFIG, type Tier } from "../constants/tiers";
 import { useMyEntitlements } from "./useTierEntitlements";
 import type { AiSummaryInitialResult } from "../services/aiSummaryInitialOrchestrator";
-import type { AiRoomAccess, AiScopeType } from "../services/aiScopeResolutionBuilder";
+import type { AiDeckAccess, AiRoomAccess, AiScopeType } from "../services/aiScopeResolutionBuilder";
 
 export interface AiSummaryPanelScope {
   scope_type: AiScopeType;
   scope_id: string;
   scope_label?: string | null;
   room_access?: AiRoomAccess;
+  deck_access?: AiDeckAccess;
 }
 
 export interface AiSummaryPanelMetaItem {
@@ -206,6 +207,7 @@ export function useAiSummaryPanel({
         scope_id: scope.scope_id,
         title: scope.scope_label ?? null,
         ...(scope.room_access && { room_access: scope.room_access }),
+        ...(scope.deck_access && { deck_access: scope.deck_access }),
       });
       analyticsService.trackAiSummaryResolved({
         scope_type: scope.scope_type,
@@ -295,6 +297,7 @@ export function useAiSummaryPanel({
         title: activeScope.scope_label ?? null,
         summary_text: getSummaryText(summaryResult),
         ...(activeScope.room_access && { room_access: activeScope.room_access }),
+        ...(activeScope.deck_access && { deck_access: activeScope.deck_access }),
       });
 
       analyticsService.trackAiSummaryChatResolved({

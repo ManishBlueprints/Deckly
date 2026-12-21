@@ -81,12 +81,29 @@ describe("Viewer public link flows", () => {
     expect(getDeckByHandleAndSlug).toHaveBeenCalledWith("founder", "investor-follow-up");
     expect(getDeckPayload).toHaveBeenCalledWith("investor-follow-up", undefined, "founder");
     expect(result.isUnlocked).toBe(true);
+    expect(result.deckAccess).toEqual({ handle: "founder", slug: "investor-follow-up" });
     expect(result.signedUrlMeta).toMatchObject({
       handle: "founder",
       slug: "investor-follow-up",
       expiresIn: 21600,
       signedAt: now,
     });
+  });
+
+  it("retains the resolved secondary link for AI without signed URL metadata", async () => {
+    const deck = { ...baseDeck, is_public: false };
+    const getDeckPayload = vi.fn().mockResolvedValue({ file_url: deck.file_url, pages: [] });
+    const result = await loadViewerDeck({
+      handle: "founder",
+      slug: "follow-up",
+      getDeckByHandleAndSlug: vi.fn().mockResolvedValue(deck),
+      getDeckPayload,
+      getCurrentSessionUserId: async () => undefined,
+    });
+    expect(result.isUnlocked).toBe(true);
+    expect(result.signedUrlMeta).toBeUndefined();
+    expect(result.deckAccess).toEqual({ handle: "founder", slug: "follow-up" });
+    expect(getDeckPayload).toHaveBeenCalledExactlyOnceWith("follow-up", undefined, "founder");
   });
 
   it("threads handle and alias path through password unlock", async () => {
