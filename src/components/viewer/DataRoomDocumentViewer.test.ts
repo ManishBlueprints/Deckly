@@ -68,7 +68,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function mountRoom(decks: Deck[], isOwner = false, initialPath = "/room/investors", roomAccess?: { handle: string; slug: string; password?: string }) {
+function mountRoom(decks: Deck[], isOwner = false, initialPath = "/room/investors", roomAccess?: { handle: string; slug: string; password?: string; email?: string }) {
   const sections = buildDataRoomSidebarSections(decks.map((deck, index) => ({
     id: deck.id, data_room_id: "room", deck_id: deck.id, folder_id: index ? "finance" : null,
     display_order: index, added_at: "2026-01-01", deck,
@@ -114,7 +114,7 @@ afterEach(() => {
 });
 
 it("sends shared room access with the selected document's summary request", async () => {
-  const roomAccess = { handle: "owner", slug: "investors", password: "test-room-password" };
+  const roomAccess = { handle: "owner", slug: "investors", password: "test-room-password", email: "reader@example.invalid" };
   mountRoom([overview], false, "/room/investors", roomAccess);
   fireEvent.click(screen.getByRole("button", { name: "AI Summary" }));
   await screen.findByText("Summary text");

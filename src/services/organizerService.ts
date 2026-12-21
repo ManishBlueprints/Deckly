@@ -178,7 +178,7 @@ export const organizerService = {
         try {
           await supabase.from("library_folders").delete().eq("id", finalData.id);
         } catch (cleanupErr) {
-          console.error(`Cleanup failed for folder ${finalData.id}:`, cleanupErr);
+          console.error("Folder cleanup failed.", { folderId: finalData.id, error: cleanupErr });
         }
       }
       throw err;

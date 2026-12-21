@@ -5,7 +5,7 @@ import { chatReplyFormat, parseChatReply } from "./chatReply.ts";
 import { presignGetUrl } from "../_shared/r2.ts";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { DeckSummaryAccessError } from "../../../src/services/deckSummaryAccessError.ts";
-import { resolveRoomDeckForAi } from "../../../src/services/aiRoomDeckAccess.ts";
+import { getAccessibleDeckForAi, resolveRoomDeckForAi, resolveSharedDeckForAi } from "../../../src/services/aiRoomDeckAccess.ts";
 import {
   AI_SUMMARY_IMAGE_BATCH_SIZE,
   type AiScopeDocumentRecord,
@@ -493,35 +493,6 @@ const getClientIpAddress = (request: Request): string => {
   const firstForwarded = forwardedFor?.split(",")[0]?.trim();
 
   return connectingIp?.trim() || realIp?.trim() || firstForwarded || "0.0.0.0";
-};
-
-const getAccessibleDeckForAi = async (
-  supabaseClient: SupabaseClient,
-  scopeId: string,
-  userId?: string,
-) => {
-  if (userId) {
-    const { data: ownedDeck, error: ownedDeckError } = await supabaseClient
-      .from("decks")
-      .select("*")
-      .eq("id", scopeId)
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    if (ownedDeckError) throw ownedDeckError;
-    if (ownedDeck) return ownedDeck;
-  }
-
-  const { data: publicDeck, error: publicDeckError } = await supabaseClient
-    .from("decks")
-    .select("*")
-    .eq("id", scopeId)
-    .eq("is_public", true)
-    .eq("require_password", false)
-    .maybeSingle();
-
-  if (publicDeckError) throw publicDeckError;
-  return publicDeck;
 };
 
 const getScopeResolutionFromPublicDeck = async (
@@ -1032,8 +1003,8 @@ Deno.serve(async (request: Request) => {
       );
     }
 
-    let roomDeck: AiScopeDocumentRecord | undefined;
-    if (scopeType === "deck" && body.room_access !== undefined) {
+    let viewerDeck: AiScopeDocumentRecord | undefined;
+    if (scopeType === "deck" && (body.room_access !== undefined || body.deck_access !== undefined)) {
       const url = Deno.env.get("SUPABASE_URL");
       const key = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY");
       if (!url || !key) throw new Error("Missing Supabase viewer credentials.");
@@ -1041,7 +1012,9 @@ Deno.serve(async (request: Request) => {
       const viewerClient = createClient(url, key, {
         global: authorization ? { headers: { Authorization: authorization } } : undefined,
       });
-      roomDeck = await resolveRoomDeckForAi(supabaseClient, viewerClient, scopeId, body.room_access);
+      viewerDeck = body.room_access !== undefined
+        ? await resolveRoomDeckForAi(supabaseClient, viewerClient, scopeId, body.room_access)
+        : await resolveSharedDeckForAi(supabaseClient, viewerClient, scopeId, body.deck_access);
     }
 
     const cacheDependencies: AiSummaryCacheDependencies = {
@@ -1182,7 +1155,7 @@ Deno.serve(async (request: Request) => {
         supabaseClient,
         authenticatedUser.id,
       );
-      const hasScopeAccess = roomDeck || await authorizeScopeAccess(
+      const hasScopeAccess = viewerDeck || await authorizeScopeAccess(
         supabaseClient,
         actor.user_id,
         scopeType as "deck" | "folder" | "data_room",
@@ -1255,7 +1228,7 @@ Deno.serve(async (request: Request) => {
 
       const snippets = context.retrieval.snippets.length === 0 && scopeType === "deck"
         ? buildDeckChatEvidence(
-          roomDeck ? await buildDeckAiScope(roomDeck)
+          viewerDeck ? await buildDeckAiScope(viewerDeck)
             : await resolveSignedInScope(supabaseClient, { scope_type: "deck", scope_id: scopeId }, actor.user_id),
           contentHash,
           question,
@@ -1358,7 +1331,7 @@ Deno.serve(async (request: Request) => {
       const guestCacheService = cacheService;
       const orchestrator = createAiSummaryInitialOrchestrator({
         resolveScope: (reference) =>
-          roomDeck ? buildDeckAiScope(roomDeck) : reference.scope_type === "deck"
+          viewerDeck ? buildDeckAiScope(viewerDeck) : reference.scope_type === "deck"
             ? getScopeResolutionFromPublicDeck(
               supabaseClient,
               reference.scope_id,
@@ -1433,7 +1406,7 @@ Deno.serve(async (request: Request) => {
     const actor = await getSignedInActor(supabaseClient, authenticatedUser.id);
     const orchestrator = createAiSummaryInitialOrchestrator({
       resolveScope: (reference) =>
-        roomDeck ? buildDeckAiScope(roomDeck)
+        viewerDeck ? buildDeckAiScope(viewerDeck)
           : resolveSignedInScope(supabaseClient, reference, authenticatedUser.id),
       lookupCache: (key, currentNow) =>
         cacheService.lookupCache(key, currentNow),

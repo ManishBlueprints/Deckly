@@ -3,17 +3,12 @@ import { supabase } from "./supabase.ts";
 /**
  * Retrieves the current session user ID.
  * 
- * @param providedUserId - Optional user ID to bypass session validation. 
- * IMPORTANT: This parameter assumes the caller has already validated the user ID 
- * from a trusted, server-side source (e.g., middleware or authenticated context).
- * Bypassing session validation can have security implications if untrusted data is passed.
+ * @param expectedUserId - Optional account the caller expects to be active.
  * 
  * @returns The user ID string or null if no session exists.
  * @throws Error if the session retrieval fails.
  */
-export async function getSessionUserId(providedUserId?: string) {
-  if (providedUserId) return providedUserId;
-
+export async function getSessionUserId(expectedUserId?: string) {
   const {
     data: { session },
     error,
@@ -24,11 +19,12 @@ export async function getSessionUserId(providedUserId?: string) {
     throw error;
   }
 
-  return session?.user?.id ?? null;
+  const userId = session?.user?.id ?? null;
+  return expectedUserId === undefined || expectedUserId === userId ? userId : null;
 }
 
-export async function getRequiredSessionUserId(providedUserId?: string) {
-  const userId = await getSessionUserId(providedUserId);
+export async function getRequiredSessionUserId(expectedUserId?: string) {
+  const userId = await getSessionUserId(expectedUserId);
   if (!userId) throw new Error("Not authenticated");
   return userId;
 }
