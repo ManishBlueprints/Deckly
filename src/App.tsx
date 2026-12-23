@@ -5,6 +5,7 @@ import {
   Routes,
   Route,
   Navigate,
+  matchPath,
   useLocation,
   useParams,
 } from "react-router-dom";
@@ -131,17 +132,17 @@ const AppContent = () => {
   } = useAuth();
   const [showSlowMessage, setShowSlowMessage] = useState(false);
   const userId = session?.user.id;
-  const isDashboard = pathname === "/";
+  const isDashboardEntry = pathname === "/" || matchPath("/login", pathname) !== null;
   // Profiles with saved completion flags don't need branding to resolve onboarding.
-  const needsBranding = !isDashboard || !isOnboardingComplete(profile);
+  const needsBranding = !isDashboardEntry || !isOnboardingComplete(profile);
 
   useEffect(() => {
-    if (!loading && isDashboard && userId) {
+    if (!loading && isDashboardEntry && userId) {
       void timeStartupStage("dashboard.data", () =>
         queryClient.prefetchQuery(deckListQueryOptions(userId)),
       );
     }
-  }, [isDashboard, loading, queryClient, userId]);
+  }, [isDashboardEntry, loading, queryClient, userId]);
 
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
