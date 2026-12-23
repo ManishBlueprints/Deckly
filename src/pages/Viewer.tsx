@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { StandaloneDocumentViewer } from "../components/viewer/StandaloneDocumentViewer";
 import AccessGate from "../components/viewer/AccessGate";
+import type { AiDeckAccess } from "../services/aiScopeResolutionBuilder";
 import { AuthModal } from "../components/auth/AuthModal";
 import { NotesSidebar } from "../components/viewer/NotesSidebar";
 import { AiSummarySidebar } from "../components/viewer/AiSummarySidebar";
@@ -59,6 +60,7 @@ function Viewer() {
   // Tracks metadata needed to refresh the signed URL before it expires.
   // Stored in a ref so the refresh effect doesn't re-run on every render.
   const signedUrlMeta = useRef<SignedUrlMeta | null>(null);
+  const viewerAccess = useRef<{ deckId: string; access: AiDeckAccess } | null>(null);
 
   // Automatically refresh the signed URL ~60 s before it expires.
   useEffect(() => {
@@ -183,6 +185,7 @@ function Viewer() {
       const result = await loadViewerDeck({ handle: handle ?? null, slug });
 
       setDeck(result.deck);
+      viewerAccess.current = result.deckAccess ? { deckId: result.deck.id, access: result.deckAccess } : null;
       setIsOwner(result.isOwner);
       setIsUnlocked(result.isUnlocked);
       setRefreshWarning(null);
@@ -271,6 +274,7 @@ function Viewer() {
         scope_type: "deck",
         scope_id: deck.id,
         scope_label: deck.title,
+        ...(viewerAccess.current?.deckId === deck.id && { deck_access: viewerAccess.current.access }),
       });
       if (!result) return;
 
@@ -392,6 +396,10 @@ function Viewer() {
                   slug: slug ?? deck.slug,
                 });
                 signedUrlMeta.current = nextSignedUrlMeta ?? null;
+                viewerAccess.current = {
+                  deckId: deck.id,
+                  access: { handle: handle ?? null, slug: slug ?? deck.slug, password, email },
+                };
                 setRefreshWarning(null);
                 setDeck((prev) => prev ? { ...prev, ...resolvedDeck } : prev);
                 setIsUnlocked(true);

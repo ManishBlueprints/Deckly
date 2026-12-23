@@ -1,3 +1,4 @@
+import * as Sentry from "@sentry/react";
 import { captureAccessSettings } from "./featureAnalytics";
 import { supabase } from "./supabase.ts";
 import { deckBrandingService } from "./deckBrandingService.ts";
@@ -661,17 +662,28 @@ const deckAnalyticsService = {
         if (cursor) {
           query = query.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id})`);
         }
-        const { data: decks, error: decksError } = await query;
+        const decks = await Sentry.startSpan(
+          { op: "app.data", name: "decks.list" },
+          async () => {
+            const { data, error } = await query;
+            if (error) throw error;
+            return data;
+          },
+        );
 
-        if (decksError) throw decksError;
         if (!decks?.length) break;
 
         const deckIds = decks.map((deck) => deck.id);
-        const { data: analyticsRows, error: analyticsError } = await supabase.rpc(
-          "get_deck_list_analytics",
-          { p_deck_ids: deckIds },
+        const analyticsRows = await Sentry.startSpan(
+          { op: "app.data", name: "decks.list_analytics" },
+          async () => {
+            const { data, error } = await supabase.rpc("get_deck_list_analytics", {
+              p_deck_ids: deckIds,
+            });
+            if (error) throw error;
+            return data;
+          },
         );
-        if (analyticsError) throw analyticsError;
         const analyticsByDeck = new Map(
           ((analyticsRows || []) as {
             deck_id: string;

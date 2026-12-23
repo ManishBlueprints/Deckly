@@ -38,7 +38,7 @@ export async function withRetry<T>(
         throw err;
       }
 
-      console.warn(`[Resilience] Attempt ${attempt + 1} failed. Retrying in ${delay}ms...`, message);
+      console.warn("[Resilience] Request failed. Retrying.", { attempt: attempt + 1, delayMs: delay, message });
       
       await new Promise(resolve => setTimeout(resolve, delay));
       delay *= backoffFactor;

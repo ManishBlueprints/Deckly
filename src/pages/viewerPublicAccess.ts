@@ -1,5 +1,6 @@
 import { supabase } from "../services/supabase";
 import { deckService } from "../services/deckService";
+import type { AiDeckAccess } from "../services/aiScopeResolutionBuilder";
 import { Deck } from "../types";
 
 export type SignedUrlMeta = {
@@ -15,6 +16,7 @@ export type ViewerLoadResult = {
   isOwner: boolean;
   isUnlocked: boolean;
   analyticsDeck?: Deck;
+  deckAccess?: AiDeckAccess;
   signedUrlMeta?: SignedUrlMeta;
 };
 
@@ -128,6 +130,7 @@ export async function loadViewerDeck({
         isOwner: false,
         isUnlocked: true,
         analyticsDeck: data,
+        deckAccess: resolvedIdentity,
         signedUrlMeta: signedUrlMeta ? { ...signedUrlMeta } : undefined,
       };
     } catch {

@@ -13,92 +13,8 @@ if (typeof (globalThis as Record<string, unknown>).Path2D === "undefined") {
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { AiScopeDocumentRecord, AiScopeReference } from "../src/services/aiScopeResolutionBuilder.ts";
 import { DeckSummaryAccessError } from "../src/services/deckSummaryAccessError.ts";
-import { resolveRoomDeckForAi } from "../src/services/aiRoomDeckAccess.ts";
-
-const stripTrailingSlash = (value: string): string => value.replace(/\/+$/, "");
-const isUrl = (value: string): boolean => /^https?:\/\//i.test(value);
-
-function readEnv(...keys: string[]): string | undefined {
-  for (const key of keys) {
-    const value = process.env[key];
-    if (typeof value === "string" && value.trim()) {
-      return value.trim();
-    }
-  }
-  return undefined;
-}
-
-function getConfiguredBaseUrls(bucket: "decks" | "assets"): string[] {
-  if (bucket === "assets") {
-    return [
-      readEnv("VITE_R2_PUBLIC_ASSET_BASE_URL", "R2_PUBLIC_ASSET_BASE_URL"),
-    ].filter((value): value is string => Boolean(value));
-  }
-
-  return [
-    readEnv("VITE_R2_PRIVATE_GATEWAY_BASE_URL", "R2_PRIVATE_GATEWAY_BASE_URL"),
-  ].filter((value): value is string => Boolean(value));
-}
-
-function extractStoragePath(
-  storedValue: string,
-  bucket: "decks" | "assets",
-  options: { publicBaseUrls?: string[] } = {},
-): string | null {
-  const normalized = storedValue.trim();
-  if (!normalized) return null;
-
-  if (!isUrl(normalized)) {
-    return normalized;
-  }
-
-  let normalizedUrl: URL;
-  try {
-    normalizedUrl = new URL(normalized);
-  } catch {
-    return null;
-  }
-
-  const supabasePattern = new RegExp(
-    `/storage/v1/object/(?:public|sign|authenticated)/${bucket}/([^?#]+)`,
-    "i",
-  );
-  const match = normalized.match(supabasePattern);
-  if (match?.[1]) {
-    return decodeURIComponent(match[1]);
-  }
-
-  const publicBaseUrls = options.publicBaseUrls
-    ?.map((baseUrl) => baseUrl.trim())
-    .filter(Boolean)
-    .map(stripTrailingSlash) ?? [];
-
-  for (const baseUrl of [...publicBaseUrls, ...getConfiguredBaseUrls(bucket)]) {
-    let baseUrlObject: URL;
-    try {
-      baseUrlObject = new URL(baseUrl);
-    } catch {
-      continue;
-    }
-
-    if (normalizedUrl.origin !== baseUrlObject.origin) continue;
-
-    const basePathname = stripTrailingSlash(baseUrlObject.pathname);
-    const pathname = normalizedUrl.pathname;
-    const hasMatchingPathPrefix = basePathname
-      ? pathname === basePathname || pathname.startsWith(`${basePathname}/`)
-      : true;
-
-    if (!hasMatchingPathPrefix) continue;
-
-    const path = pathname
-      .slice(basePathname.length)
-      .replace(/^\/+/, "");
-    return path ? decodeURIComponent(path) : null;
-  }
-
-  return null;
-}
+import { getAccessibleDeckForAi, resolveRoomDeckForAi, resolveSharedDeckForAi } from "../src/services/aiRoomDeckAccess.ts";
+import { extractStoragePath } from "../src/services/storagePaths.ts";
 
 type ExtractionResponse = {
   scope_type: AiScopeReference["scope_type"];
@@ -667,7 +583,9 @@ const extractTextFromRecord = async (
   const fileUrl = asNonEmptyString(record.file_url);
   if (!fileUrl) return null;
 
-  const storagePath = extractStoragePath(fileUrl, "decks");
+  const storagePath = extractStoragePath(fileUrl, "decks", {
+    publicBaseUrls: [getEnv("VITE_R2_PRIVATE_GATEWAY_BASE_URL") || getEnv("R2_PRIVATE_GATEWAY_BASE_URL")],
+  });
   if (!storagePath) {
     logExtraction("record_skipped_missing_storage_path", {
       deck_id: String(record.deck_id ?? record.id),
@@ -675,6 +593,10 @@ const extractTextFromRecord = async (
       has_file_url: Boolean(fileUrl),
     });
     return null;
+  }
+  if (!record.user_id || !storagePath.startsWith(`${record.user_id}/`) ||
+    storagePath.split("/").some(segment => segment === "." || segment === "..")) {
+    throw new DeckSummaryAccessError();
   }
 
   logExtraction("record_extraction_started", {
@@ -796,19 +718,7 @@ const resolveRecordsForScope = async (
     auth_state: userId ? "signed_in" : "guest",
   });
   if (reference.scope_type === "deck") {
-    let query = supabaseClient
-      .from("decks")
-      .select("*")
-      .eq("id", reference.scope_id);
-
-    if (userId) {
-      query = query.or(`user_id.eq.${userId},is_public.eq.true`);
-    } else {
-      query = query.eq("is_public", true);
-    }
-
-    const { data, error } = await query.maybeSingle();
-    if (error) throw error;
+    const data = await getAccessibleDeckForAi(supabaseClient, reference.scope_id, userId);
     if (!data) {
       throw new DeckSummaryAccessError();
     }
@@ -902,9 +812,9 @@ const extractScopeDocuments = async (
   supabaseClient: SupabaseClient,
   reference: AiScopeReference,
   userId: string | null,
-  roomDeck?: AiScopeDocumentRecord,
+  viewerDeck?: AiScopeDocumentRecord,
 ): Promise<ExtractionResponse> => {
-  const records = roomDeck ? [roomDeck] : await resolveRecordsForScope(supabaseClient, reference, userId);
+  const records = viewerDeck ? [viewerDeck] : await resolveRecordsForScope(supabaseClient, reference, userId);
 
   // De-duplicate by deckId up-front.
   const uniqueRecords = records.filter((record, index, self) => {
@@ -1019,8 +929,8 @@ export async function POST(request: Request) {
       );
     }
 
-    let roomDeck: AiScopeDocumentRecord | undefined;
-    if (scopeType === "deck" && body.room_access !== undefined) {
+    let viewerDeck: AiScopeDocumentRecord | undefined;
+    if (scopeType === "deck" && (body.room_access !== undefined || body.deck_access !== undefined)) {
       const url = getEnv("SUPABASE_URL") || getEnv("VITE_SUPABASE_URL");
       const key = getEnv("SUPABASE_PUBLISHABLE_KEY") || getEnv("VITE_SUPABASE_PUBLISHABLE_KEY") || getEnv("SUPABASE_ANON_KEY");
       if (!url || !key) throw new Error("Missing Supabase viewer credentials.");
@@ -1028,7 +938,9 @@ export async function POST(request: Request) {
       const viewerClient = createClient(url, key, {
         global: authorization ? { headers: { Authorization: authorization } } : undefined,
       });
-      roomDeck = await resolveRoomDeckForAi(supabaseClient, viewerClient, scopeId, body.room_access);
+      viewerDeck = body.room_access !== undefined
+        ? await resolveRoomDeckForAi(supabaseClient, viewerClient, scopeId, body.room_access)
+        : await resolveSharedDeckForAi(supabaseClient, viewerClient, scopeId, body.deck_access);
     }
 
     const result = await extractScopeDocuments(
@@ -1038,7 +950,7 @@ export async function POST(request: Request) {
         scope_id: scopeId,
       },
       authenticatedUser?.id ?? null,
-      roomDeck,
+      viewerDeck,
     );
 
     return json(result);

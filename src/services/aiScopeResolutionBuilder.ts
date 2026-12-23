@@ -19,6 +19,11 @@ export interface AiRoomAccess {
   handle: string;
   slug: string;
   password?: string;
+  email?: string;
+}
+
+export interface AiDeckAccess extends Omit<AiRoomAccess, "handle"> {
+  handle: string | null;
 }
 
 export const AI_SUMMARY_IMAGE_BATCH_SIZE = 10;
