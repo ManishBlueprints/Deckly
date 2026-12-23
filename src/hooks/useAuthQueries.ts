@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { userService } from "../services/userService";
 import { deckService } from "../services/deckService";
+import { timeStartupStage } from "../services/startupTiming";
 
 function withTimeout<T>(
   promise: Promise<T>,
@@ -28,7 +29,9 @@ export function useProfile(userId: string | undefined) {
   return useQuery({
     queryKey: ["profile", userId],
     queryFn: () =>
-      withTimeout(userService.getProfile(userId!), 10000, "Profile load"),
+      timeStartupStage("workspace.profile", () =>
+        withTimeout(userService.getProfile(userId!), 10000, "Profile load"),
+      ),
     enabled: !!userId,
     staleTime: 1000 * 60 * 10, // 10 minutes
     retry: false,
@@ -39,10 +42,8 @@ export function useBranding(userId: string | undefined) {
   return useQuery({
     queryKey: ["branding", userId],
     queryFn: () =>
-      withTimeout(
-        deckService.getBrandingSettings(userId!),
-        10000,
-        "Branding load",
+      timeStartupStage("workspace.branding", () =>
+        withTimeout(deckService.getBrandingSettings(userId!), 10000, "Branding load"),
       ),
     enabled: !!userId,
     staleTime: 1000 * 60 * 30, // 30 minutes

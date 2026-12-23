@@ -1,9 +1,11 @@
 import { useState, useEffect, Suspense, lazy, type ReactElement } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   BrowserRouter as Router,
   Routes,
   Route,
   Navigate,
+  useLocation,
   useParams,
 } from "react-router-dom";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
@@ -13,10 +15,12 @@ import { PresentationThemeBoundary } from "./components/ui/presentation-theme-bo
 import { WorkspaceShell } from "./components/layout/WorkspaceShell";
 import { TourProvider } from "./contexts/TourContext";
 import { deckService } from "./services/deckService";
-import { getOnboardingStage } from "./utils/onboarding";
+import { timeStartupStage } from "./services/startupTiming";
+import { deckListQueryOptions } from "./hooks/useDecks";
+import { getOnboardingStage, isOnboardingComplete } from "./utils/onboarding";
 
 // Lazy loaded pages
-const Home = lazy(() => import("./pages/Home"));
+const Home = lazy(() => timeStartupStage("dashboard.module", () => import("./pages/Home")));
 const Viewer = lazy(() => import("./pages/Viewer"));
 const OwnerDeckPreview = lazy(() => import("./pages/OwnerDeckPreview"));
 const ManageDeck = lazy(() => import("./pages/ManageDeck"));
@@ -40,6 +44,13 @@ const Profile = lazy(() => import("./pages/Profile"));
 const LoadingFallback = () => (
   <div className="flex min-h-screen flex-col items-center justify-center bg-ui-canvas p-6 text-center text-ui-text">
     <div className="mb-4 h-12 w-12 animate-spin rounded-full border-4 border-ui-primary/15 border-t-ui-primary" aria-label="Loading" />
+  </div>
+);
+
+const DashboardLoading = () => (
+  <div role="status" className="flex flex-col items-center justify-center gap-4 py-40 text-ui-muted">
+    <div aria-hidden="true" className="h-10 w-10 animate-spin rounded-full border-2 border-ui-primary/20 border-t-ui-primary" />
+    <p className="font-medium">Loading your stats...</p>
   </div>
 );
 
@@ -103,6 +114,8 @@ const LegacyRedirect = () => {
 };
 
 const AppContent = () => {
+  const { pathname } = useLocation();
+  const queryClient = useQueryClient();
   const {
     session,
     loading,
@@ -117,6 +130,18 @@ const AppContent = () => {
     refreshBranding,
   } = useAuth();
   const [showSlowMessage, setShowSlowMessage] = useState(false);
+  const userId = session?.user.id;
+  const isDashboard = pathname === "/";
+  // Profiles with saved completion flags don't need branding to resolve onboarding.
+  const needsBranding = !isDashboard || !isOnboardingComplete(profile);
+
+  useEffect(() => {
+    if (!loading && isDashboard && userId) {
+      void timeStartupStage("dashboard.data", () =>
+        queryClient.prefetchQuery(deckListQueryOptions(userId)),
+      );
+    }
+  }, [isDashboard, loading, queryClient, userId]);
 
   useEffect(() => {
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -168,12 +193,12 @@ const AppContent = () => {
     );
   }
 
-  if (session && (profileLoading || brandingLoading)) {
+  if (session && (profileLoading || (needsBranding && brandingLoading))) {
     return <LoadingFallback />;
   }
 
-  if (session && (profileError || brandingError)) {
-    const message = profileError && brandingError
+  if (session && (profileError || (needsBranding && brandingError))) {
+    const message = profileError && needsBranding && brandingError
       ? "We couldn’t load your profile or workspace settings. Please retry."
       : profileError
         ? "We couldn’t load your profile. Please retry."
@@ -305,7 +330,13 @@ const AppContent = () => {
           />
           <Route
             path="/"
-            element={requireSession(<Home />)}
+            element={requireSession(
+              <WorkspaceShell title="Dashboard">
+                <Suspense fallback={<DashboardLoading />}>
+                  <Home loadingFallback={<DashboardLoading />} />
+                </Suspense>
+              </WorkspaceShell>,
+            )}
           />
           <Route path="/:handle/room/:slug" element={<PresentationThemeBoundary followTheme><DataRoomViewer /></PresentationThemeBoundary>} />
           <Route path="/:handle/:slug" element={<PresentationThemeBoundary followTheme><Viewer /></PresentationThemeBoundary>} />

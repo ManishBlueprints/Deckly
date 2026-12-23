@@ -1,7 +1,6 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useDecks } from "../hooks/useDecks";
-import { WorkspaceShell } from "../components/layout/WorkspaceShell";
 import { DashboardView } from "../components/dashboard/DashboardView";
 import { EmptyStateOverlay } from "../components/dashboard/EmptyStateOverlay";
 import { HomeTour } from "../components/tours/HomeTour";
@@ -13,7 +12,7 @@ import { dataRoomLibraryService } from "../services/dataRoomLibraryService";
 
 const DEFAULT_STALE_TIME = 30000;
 
-function Home() {
+function Home({ loadingFallback }: { loadingFallback: ReactNode }) {
   const { session } = useAuth();
 
   const {
@@ -101,58 +100,49 @@ function Home() {
 
   if (error) {
     return (
-      <WorkspaceShell title="Error">
-        <div className="flex flex-col items-center justify-center p-6 text-center py-20">
-          <div className="mb-8 h-16 w-16 text-ui-destructive">
-            <svg
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              className="w-full h-full"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={1.5}
-                d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              />
-            </svg>
-          </div>
-          <h2 className="mb-2 text-xl font-semibold text-ui-text">
-            Error loading dashboard
-          </h2>
-          <p className="mb-8 max-w-[280px] text-sm leading-relaxed text-ui-muted">
-            {error}
-          </p>
-          <button
-            onClick={() => refetch()}
-            className="rounded-[12px] bg-ui-primary px-8 py-3 text-sm font-semibold text-ui-primary-text"
+      <div className="flex flex-col items-center justify-center p-6 text-center py-20">
+        <div className="mb-8 h-16 w-16 text-ui-destructive">
+          <svg
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            className="w-full h-full"
           >
-            Try Again
-          </button>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.5}
+              d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+            />
+          </svg>
         </div>
-      </WorkspaceShell>
+        <h2 className="mb-2 text-xl font-semibold text-ui-text">
+          Error loading dashboard
+        </h2>
+        <p className="mb-8 max-w-[280px] text-sm leading-relaxed text-ui-muted">
+          {error}
+        </p>
+        <button
+          onClick={() => refetch()}
+          className="rounded-[12px] bg-ui-primary px-8 py-3 text-sm font-semibold text-ui-primary-text"
+        >
+          Try Again
+        </button>
+      </div>
     );
   }
 
   if (loading) {
-    return (
-      <WorkspaceShell title="Dashboard">
-        <div className="flex flex-col items-center justify-center gap-4 py-40 text-ui-muted">
-          <div className="h-10 w-10 animate-spin rounded-full border-2 border-ui-primary/20 border-t-ui-primary" />
-          <p className="font-medium">Loading your stats...</p>
-        </div>
-      </WorkspaceShell>
-    );
+    return loadingFallback;
   }
 
   return (
-    <WorkspaceShell title="Dashboard">
+    <>
       <HomeTour deckCount={decks.length} />
       <div className="mx-auto w-full max-w-[1440px] px-4 pb-12 pt-6 sm:px-6 lg:px-10 lg:pt-8">
         {decks.length === 0 ? <EmptyStateOverlay /> : <DashboardView />}
       </div>
-    </WorkspaceShell>
+    </>
   );
 }
 
