@@ -3,9 +3,27 @@ import { buildSummaryPrompt, chatInstructions, summaryInstructions } from "../..
 import { buildDeckChatEvidence } from "../../supabase/functions/ai-summary/deckChatEvidence.ts";
 import { outsideScopeReply, parseChatReply } from "../../supabase/functions/ai-summary/chatReply.ts";
 import { buildAiScopeResolution } from "./aiScopeResolutionBuilder";
-import { resolveRoomDeckForAi } from "./aiRoomDeckAccess";
+import { getAccessibleDeckForAi, resolveRoomDeckForAi, resolveSharedDeckForAi } from "./aiRoomDeckAccess";
 
 describe("AI document guidance", () => {
+  it("requires a processed deck with an active, ungated public link for direct guest AI access", async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+    };
+    const service = { from: vi.fn().mockReturnValue(query) } as unknown as Parameters<typeof getAccessibleDeckForAi>[0];
+    await expect(getAccessibleDeckForAi(service, "deck-id")).resolves.toBeNull();
+    expect(query.eq.mock.calls).toEqual([
+      ["id", "deck-id"], ["status", "PROCESSED"], ["is_public", true],
+      ["require_password", false], ["deck_links.is_primary", true], ["deck_links.is_enabled", true],
+    ]);
+    expect(query.not).toHaveBeenCalledWith("require_email", "is", true);
+    expect(query.or).toHaveBeenCalledWith(expect.stringMatching(/^expires_at.is.null,expires_at.gt\./));
+  });
+
   it("does not read a deck outside the room payload validated for the viewer", async () => {
     const from = vi.fn();
     const rpc = vi.fn().mockResolvedValue({ data: [{ id: "different-document" }], error: null });
@@ -18,6 +36,64 @@ describe("AI document guidance", () => {
       p_handle: "owner", p_slug: "investors", p_password: "test-room-password",
     });
     expect(from).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, "invalid", "reader@example.invalid"])(
+    "checks the submitted email against an authorized email-gated share (%s)",
+    async email => {
+      const record = { id: "deck-id", require_email: true };
+      const query = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+        maybeSingle: vi.fn().mockResolvedValue({ data: record, error: null }) };
+      const service = { from: vi.fn().mockReturnValue(query) } as unknown as Parameters<typeof resolveSharedDeckForAi>[0];
+      const rpc = vi.fn().mockResolvedValue({ data: { id: "deck-id" }, error: null });
+      const viewer = { rpc } as unknown as Parameters<typeof resolveSharedDeckForAi>[1];
+      const result = resolveSharedDeckForAi(service, viewer, "deck-id", { handle: "owner", slug: "shared", email });
+      if (email?.includes("@")) await expect(result).resolves.toEqual(record);
+      else await expect(result).rejects.toThrow();
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("get_deck_payload", {
+        p_handle: "owner", p_slug_or_alias: "shared", p_password: null,
+      });
+    },
+  );
+
+  it("requires the room email before reading a member deck", async () => {
+    const record = { id: "deck-id" };
+    const query = (data: object) => ({
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+    });
+    const from = vi.fn((table: string) => query(table === "data_rooms" ? { require_email: true } : record));
+    const service = { from } as unknown as Parameters<typeof resolveRoomDeckForAi>[0];
+    const rpc = vi.fn().mockResolvedValue({ data: [{ id: "deck-id", data_room_id: "room-id" }], error: null });
+    const viewer = { rpc } as unknown as Parameters<typeof resolveRoomDeckForAi>[1];
+    const access = { handle: "owner", slug: "room" };
+    await expect(resolveRoomDeckForAi(service, viewer, "deck-id", access)).rejects.toThrow();
+    expect(from).not.toHaveBeenCalledWith("decks");
+    await expect(resolveRoomDeckForAi(service, viewer, "deck-id", {
+      ...access, email: "reader@example.invalid",
+    })).resolves.toEqual(record);
+  });
+
+  it("accepts an enabled secondary link even when the deck has no enabled primary link", async () => {
+    const record = { id: "deck-id", is_public: false, require_email: false };
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: record, error: null }),
+    };
+    const from = vi.fn().mockReturnValue(query);
+    const service = { from } as unknown as Parameters<typeof resolveSharedDeckForAi>[0];
+    const rpc = vi.fn().mockResolvedValueOnce({ data: { id: "deck-id" }, error: null })
+      .mockResolvedValueOnce({ data: null, error: new Error("Unauthorized") });
+    const viewer = { rpc } as unknown as Parameters<typeof resolveSharedDeckForAi>[1];
+    const access = { handle: "owner", slug: "follow-up" };
+
+    await expect(resolveSharedDeckForAi(service, viewer, "deck-id", access)).resolves.toEqual(record);
+    expect(rpc).toHaveBeenCalledWith("get_deck_payload", {
+      p_handle: "owner", p_slug_or_alias: "follow-up", p_password: null,
+    });
+    await expect(resolveSharedDeckForAi(service, viewer, "deck-id", access)).rejects.toThrow();
+    expect(from).toHaveBeenCalledOnce();
   });
 
   it("keeps signed scan candidates within the owning user's storage prefix", async () => {

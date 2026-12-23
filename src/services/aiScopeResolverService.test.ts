@@ -4,6 +4,7 @@ import {
   buildAiScopeResolution,
   createAiScopeResolverService,
 } from "./aiScopeResolverService";
+import { supabase } from "./supabase";
 
 vi.mock("./supabase", () => ({
   supabase: {
@@ -158,6 +159,10 @@ describe("aiScopeResolverService", () => {
   });
 
   it("resolves folder and data room scopes through the shared service flow", async () => {
+    vi.mocked(supabase.auth.getSession).mockResolvedValue({
+      data: { session: { user: { id: "user-1" } } },
+      error: null,
+    } as Awaited<ReturnType<typeof supabase.auth.getSession>>);
     const service = createAiScopeResolverService({
       getOwnedDeck: vi.fn(),
       getOwnedFolder: vi.fn(async () => ({

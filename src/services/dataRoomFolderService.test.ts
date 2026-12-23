@@ -109,6 +109,7 @@ describe("dataRoomFolderService", () => {
   beforeEach(() => {
     mocks.responseQueues.clear();
     vi.clearAllMocks();
+    mocks.mockSupabase.auth.getSession.mockResolvedValue({ data: { session: { user: { id: "user-1" } } }, error: null });
     mockedGetProfile.mockResolvedValue({ tier: "PRO" } as never);
   });
 

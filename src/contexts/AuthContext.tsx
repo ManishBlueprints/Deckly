@@ -111,7 +111,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [initializationError, setInitializationError] = useState<string | null>(
     null,
   );
-  const loadingRef = React.useRef(true);
 
   // TanStack Queries
   const { data: profile, isLoading: profileLoading, isError: profileError } =
@@ -134,11 +133,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       Sentry.setUser(null);
     }
   }, [session, profile, loading]);
-
-  // Sync ref with state
-  useEffect(() => {
-    loadingRef.current = loading;
-  }, [loading]);
 
   const refreshProfile = async () => {
     if (session?.user) {
@@ -168,88 +162,69 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   useEffect(() => {
+    const startupSpan = Sentry.startInactiveSpan({
+      op: "app.startup",
+      name: "auth.session_restore",
+    });
     let mounted = true;
+    let initialized = false;
+    const slowTimeout = setTimeout(() => setInitializationError("connection_slow"), 8000);
 
-    // Safety fallback: ensure loading is never stuck for more than 15 seconds
     const safetyTimeout = setTimeout(() => {
-      if (mounted && loadingRef.current) {
-        console.warn(
-          "[Auth Context] Initialization timed out (15s safety fallback)",
-        );
-        setLoading(false);
-      }
+      console.warn("[Auth Context] Initialization timed out (15s safety fallback)");
+      startupSpan.setStatus({ code: 2, message: "deadline_exceeded" });
+      finishInitialization();
     }, 15000);
 
-    const initialize = async () => {
-      // 1. Listen for auth changes (handles both initial and updates)
-      const {
-        data: { subscription },
-      } = supabase.auth.onAuthStateChange(async (event, session) => {
-        if (!mounted) return;
+    function finishInitialization() {
+      if (initialized) return;
+      initialized = true;
+      clearTimeout(slowTimeout);
+      clearTimeout(safetyTimeout);
+      startupSpan.end();
+      setLoading(false);
+    }
 
-        setSession(session);
+    // Supabase emits INITIAL_SESSION after restoring or refreshing the saved session.
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
 
-        if (event === "PASSWORD_RECOVERY") {
-          persistPasswordRecoveryMarker(session);
-          setPasswordRecovery(true);
-        } else if (event === "SIGNED_OUT" || !session) {
-          clearPasswordRecovery();
-          queryClient.clear();
-        } else {
-          // Supabase does not re-emit PASSWORD_RECOVERY when a recovery
-          // session is restored after a reload. Keep the short-lived marker
-          // only for that same recovered user through hydration and refreshes.
-          setPasswordRecovery(isPasswordRecoverySession(session));
-        }
+      setSession(session);
 
-        // OAuth returns through a full-page redirect, so the signup page cannot
-        // capture completion itself. Consume the intent exactly once when the
-        // authenticated session is restored.
-        if (session?.user && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) {
-          const signupMethod = consumePendingOAuthSignup();
-          const createdAt = Date.parse(session.user.created_at);
-          const isRecentlyCreated =
-            Number.isFinite(createdAt) &&
-            Date.now() - createdAt <= 15 * 60 * 1000;
-          if (signupMethod && isRecentlyCreated) {
-            captureSignupCompleted(session.user, signupMethod);
-          }
-        }
+      if (event === "PASSWORD_RECOVERY") {
+        persistPasswordRecoveryMarker(session);
+        setPasswordRecovery(true);
+      } else if (event === "SIGNED_OUT" || !session) {
+        clearPasswordRecovery();
+        queryClient.clear();
+      } else {
+        // Keep the recovery marker for the same user through reloads and refreshes.
+        setPasswordRecovery(isPasswordRecoverySession(session));
+      }
 
-        // Always stop loading after the first session discovery or event
-        if (mounted && loadingRef.current) {
-          setLoading(false);
-          clearTimeout(safetyTimeout);
-        }
-      });
-
-      // 2. Race the initial session fetch to detect slow connections
-      try {
-        const racePromise = Promise.race([
-          supabase.auth.getSession(),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error("timeout")), 8000),
-          ),
-        ]);
-        await racePromise;
-      } catch (err: unknown) {
-        if (err instanceof Error && err.message === "timeout" && mounted) {
-          setInitializationError("connection_slow");
+      // The signup page can't capture completion after a full-page OAuth redirect.
+      if (session?.user && (event === "SIGNED_IN" || event === "INITIAL_SESSION")) {
+        const signupMethod = consumePendingOAuthSignup();
+        const createdAt = Date.parse(session.user.created_at);
+        const isRecentlyCreated =
+          Number.isFinite(createdAt) &&
+          Date.now() - createdAt <= 15 * 60 * 1000;
+        if (signupMethod && isRecentlyCreated) {
+          captureSignupCompleted(session.user, signupMethod);
         }
       }
 
-      return subscription;
-    };
-
-    let authSubscription: { unsubscribe: () => void } | null = null;
-    initialize().then((sub) => {
-      authSubscription = sub;
+      finishInitialization();
     });
 
     return () => {
       mounted = false;
+      clearTimeout(slowTimeout);
       clearTimeout(safetyTimeout);
-      if (authSubscription) authSubscription.unsubscribe();
+      subscription.unsubscribe();
+      if (!initialized) startupSpan.end();
     };
   }, [queryClient]);
 

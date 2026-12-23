@@ -10,18 +10,20 @@ const functionSource = readFileSync(
   path.resolve(__dirname, "../../supabase/functions/ai-summary/index.ts"),
   "utf8",
 );
+const accessSource = readFileSync(path.resolve(__dirname, "aiRoomDeckAccess.ts"), "utf8");
+const extractionSource = readFileSync(path.resolve(__dirname, "../../api/extract-document-text.ts"), "utf8");
 
 describe("AI summary deck access", () => {
   it("allows owners but excludes password-protected decks from public access", () => {
-    expect(functionSource).toContain("const getAccessibleDeckForAi");
-    expect(functionSource).toContain('.eq("user_id", userId)');
-    expect(functionSource).toContain('.eq("is_public", true)');
-    expect(functionSource).toContain('.eq("require_password", false)');
+    expect(accessSource).toContain('.eq("user_id", userId)');
+    expect(accessSource).toContain('.eq("is_public", true)');
+    expect(accessSource).toContain('.eq("require_password", false)');
     expect(functionSource).toContain(
       "getAccessibleDeckForAi(supabaseClient, scopeId)",
     );
     expect(functionSource).toContain("reference.scope_id,");
     expect(functionSource).toContain("scopeType === \"deck\"");
+    expect(extractionSource).toContain("getAccessibleDeckForAi(supabaseClient, reference.scope_id, userId)");
   });
 
   it("does not rely on the previous broad public-or-owner filter", () => {
