@@ -1,4 +1,5 @@
 import { WorkspaceShell } from "../components/layout/WorkspaceShell";
+import { PremiumAccessPanel } from "../components/admin/PremiumAccessPanel";
 import { AdminNotificationComposer } from "../components/notifications/AdminNotificationComposer";
 import { useAuth } from "../contexts/AuthContext";
 import { ShieldAlert, Loader2, AlertTriangle, Users } from "lucide-react";
@@ -130,6 +131,8 @@ function AdminDashboardPage() {
             Future Stats Panel
           </div>
         </div>
+
+        <PremiumAccessPanel />
 
         {/* Notifications Section */}
         <div className="space-y-6">

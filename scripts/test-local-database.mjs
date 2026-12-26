@@ -20,6 +20,7 @@ function sql(input) {
 const [owner, deck, other, room] = Array.from({ length: 4 }, () => randomUUID());
 const email = `db-test-${owner}@example.invalid`;
 await sql(readFileSync("supabase/bootstrap/verify.sql", "utf8"));
+await sql(readFileSync("supabase/tests/premium_access.sql", "utf8"));
 await sql(`
   BEGIN;
   INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES ('${owner}','${email}','{}');

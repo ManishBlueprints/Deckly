@@ -29,7 +29,8 @@ import { useTourState } from "../contexts/TourContext";
 import { deckService } from "../services/deckService";
 import { userService } from "../services/userService";
 import { normalizeSlug } from "../utils/slug";
-import { TIER_CONFIG, Tier } from "../constants/tiers";
+import { TIER_CONFIG, TIER_ORDER, Tier } from "../constants/tiers";
+import type { UserProfile } from "../types";
 import penguinMascot from "../assets/penguine.png";
 import { cn } from "../lib/utils";
 import { toast } from "sonner";
@@ -42,7 +43,7 @@ import { UpgradeConfirmationDialog } from "../components/profile/UpgradeConfirma
 import { isEmailPasswordSession } from "../services/passwordService";
 import { subscriptionService, type BillingInterval, type Subscription } from "../services/subscriptionService";
 import { useSubscriptionState } from "../hooks/useSubscriptionState";
-import { formatBillingAmount } from "../utils/billingPresentation";
+import { formatBillingAmount, subscriptionHasPaidAccess } from "../utils/billingPresentation";
 import { analyticsFailureCode, productAnalytics, type UpgradeSource } from "../services/productAnalytics";
 import { buildUpgradeUrl, parseUpgradeSource } from "../services/upgradeAttribution";
 import { usePricingCatalog, useTierFeatureAccess } from "../hooks/useTierEntitlements";
@@ -60,13 +61,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "../components/ui/alert-dialog";
-
-const TIER_ORDER: Record<Tier, number> = {
-  FREE: 0,
-  PRO: 1,
-  PRO_PLUS: 2,
-  RAISE: 3,
-};
 
 const PLAN_PRESENTATION: Record<Tier, { description: string }> = {
   FREE: {
@@ -315,8 +309,8 @@ function Profile() {
                     queryClient={queryClient}
                   />
                 )}
-                {activeSection === "tier" && <TierSection currentTier={tier} upgradeSource={upgradeSource} subscription={billing.subscription} refreshBilling={billing.refreshBilling} onManageBilling={() => setActiveSection("billing")} catalog={pricingCatalog.data} catalogLoading={pricingCatalog.isLoading} catalogError={pricingCatalog.error instanceof Error ? pricingCatalog.error.message : null} />}
-                {activeSection === "billing" && <BillingSection currentTier={tier} profileId={billing.profileId} subscription={billing.subscription} subscriptionLoading={billing.subscriptionLoading} refreshBilling={billing.refreshBilling} onManagePlan={() => setActiveSection("tier")} />}
+                {activeSection === "tier" && <TierSection currentTier={tier} complimentaryAccess={profile?.premium_access} upgradeSource={upgradeSource} subscription={billing.subscription} refreshBilling={billing.refreshBilling} onManageBilling={() => setActiveSection("billing")} catalog={pricingCatalog.data} catalogLoading={pricingCatalog.isLoading} catalogError={pricingCatalog.error instanceof Error ? pricingCatalog.error.message : null} />}
+                {activeSection === "billing" && <BillingSection currentTier={tier} complimentaryAccess={profile?.premium_access} profileId={billing.profileId} subscription={billing.subscription} subscriptionLoading={billing.subscriptionLoading} refreshBilling={billing.refreshBilling} onManagePlan={() => setActiveSection("tier")} />}
                 {activeSection === "security" && canChangePassword && (
                   <PasswordSecuritySection />
                 )}
@@ -753,7 +747,7 @@ function IdentitySection({
 }
 
 /* ── Tier Section ── */
-function TierSection({ currentTier, upgradeSource, onManageBilling, refreshBilling, subscription, catalog, catalogLoading, catalogError }: { currentTier: Tier; upgradeSource: UpgradeSource; onManageBilling: () => void; refreshBilling: () => Promise<void>; subscription: Subscription | null | undefined; catalog: PricingCatalog | undefined; catalogLoading: boolean; catalogError: string | null }) {
+function TierSection({ currentTier, complimentaryAccess, upgradeSource, onManageBilling, refreshBilling, subscription, catalog, catalogLoading, catalogError }: { currentTier: Tier; complimentaryAccess?: UserProfile["premium_access"]; upgradeSource: UpgradeSource; onManageBilling: () => void; refreshBilling: () => Promise<void>; subscription: Subscription | null | undefined; catalog: PricingCatalog | undefined; catalogLoading: boolean; catalogError: string | null }) {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(
     "yearly",
   );
@@ -779,6 +773,11 @@ function TierSection({ currentTier, upgradeSource, onManageBilling, refreshBilli
     return billingCycle === "monthly" ? pricing.monthly : Number((pricing.yearly / 12).toFixed(2));
   };
   const billingCycleLabel = billingCycle === "yearly" ? "annual" : "monthly";
+  const paidSubscription = subscriptionHasPaidAccess(subscription) ? subscription : null;
+  const liveSubscription = paidSubscription && ["authenticated", "active"].includes(paidSubscription.provider_status)
+    ? paidSubscription
+    : null;
+  const comparisonTier = paidSubscription?.entitlement_tier ?? (complimentaryAccess ? "FREE" : currentTier);
 
   useEffect(() => {
     if (!session?.user?.id) return;
@@ -997,16 +996,21 @@ function TierSection({ currentTier, upgradeSource, onManageBilling, refreshBilli
               <Crown size={21} aria-hidden="true" />
             </div>
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-ui-primary">Your current plan</p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-ui-primary">Your current access</p>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <h2 id="current-plan-title" className="text-xl font-semibold tracking-tight text-ui-text">{labelFor(currentTier)}</h2>
                 <span className="rounded-full border border-ui-primary/25 bg-ui-primary/10 px-2 py-0.5 text-[10px] font-semibold text-ui-primary">Active</span>
               </div>
               <p className="mt-1.5 text-sm text-ui-muted">
-                {subscription?.current_period_end
-                  ? `${subscription.cancel_at_period_end ? "Access ends" : "Renews"} ${new Date(subscription.current_period_end).toLocaleDateString()}`
-                  : "Upgrade whenever you need more rooms, storage, and analytics."}
+                {subscription?.current_period_end && ["authenticated", "active"].includes(subscription.provider_status)
+                  ? `Paid plan ${subscription.cancel_at_period_end ? "ends" : "renews"} ${new Date(subscription.current_period_end).toLocaleDateString()}`
+                  : complimentaryAccess ? null : "Upgrade whenever you need more rooms, storage, and analytics."}
               </p>
+              {complimentaryAccess && <p className="mt-1.5 text-sm text-ui-muted">
+                Complimentary {labelFor(complimentaryAccess.tier)} access{complimentaryAccess.expires_at
+                  ? ` until ${new Date(complimentaryAccess.expires_at).toLocaleString()}`
+                  : " with no expiry"}.
+              </p>}
             </div>
           </div>
           {subscription && (
@@ -1067,12 +1071,8 @@ function TierSection({ currentTier, upgradeSource, onManageBilling, refreshBilli
           const pricing = tierRecord(tierKey)?.prices;
           const limits = tierRecord(tierKey)?.limits;
           if (!pricing || !limits) return null;
-          const liveSubscription = subscription && ["authenticated", "active"].includes(subscription.provider_status)
-            ? subscription
-            : null;
           const hasLiveSubscription = liveSubscription !== null;
-          const comparisonTier = liveSubscription?.entitlement_tier ?? currentTier;
-          const isCurrent = currentTier === tierKey && (
+          const isCurrent = comparisonTier === tierKey && (
             tierKey === "FREE" || !liveSubscription || liveSubscription.billing_interval === billingCycle
           );
           const isTopTier = tierKey === "RAISE";

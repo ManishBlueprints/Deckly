@@ -8,13 +8,13 @@ export const userService = {
     return withRetry(async () => {
       const { data, error } = await supabase
         .from("profiles")
-        .select("*")
+        .select("*, premium_access")
         .eq("id", userId)
         .maybeSingle();
 
       if (error) {
         console.error(`[User Service] Error fetching profile:`, error);
-        return null;
+        throw error;
       }
 
       const result = data as UserProfile | null;
@@ -52,9 +52,10 @@ export const userService = {
 
             while (attempts < 5) {
               try {
-                return await userService.updateProfile(userId, {
+                const updated = await userService.updateProfile(userId, {
                   handle: finalHandle,
                 });
+                return updated ?? result;
               } catch (updateError: unknown) {
                 // 23505 is the PostgreSQL Unique Violation error code
                 if ((updateError as { code?: string })?.code === "23505") {
@@ -91,7 +92,7 @@ export const userService = {
         updated_at: new Date().toISOString(),
       })
       .eq("id", userId)
-      .select()
+      .select("*, premium_access")
       .single();
 
     if (error) {

@@ -13,7 +13,6 @@ const spies = vi.hoisted(() => ({
   completeUpload: vi.fn(),
   deleteSlideImages: vi.fn(),
   from: vi.fn(),
-  getProfile: vi.fn(),
   getSession: vi.fn(),
   invalidateQueries: vi.fn(),
   prepareOfficeUpload: vi.fn(),
@@ -30,10 +29,6 @@ vi.mock("../services/supabase", () => ({
     from: spies.from,
     rpc: spies.rpc,
   },
-}));
-
-vi.mock("../services/userService", () => ({
-  userService: { getProfile: spies.getProfile },
 }));
 
 vi.mock("../services/dataRoomService", () => ({
@@ -87,7 +82,6 @@ function renderWorkflow(editId: string | null = null) {
     progress: setter(),
     progressPercent: setter(),
     title: setter(),
-    userProfile: setter(),
   };
 
   return {
@@ -111,7 +105,6 @@ function renderWorkflow(editId: string | null = null) {
         setProgress: setters.progress,
         setProgressPercent: setters.progressPercent,
         setError: setters.error,
-        setUserProfile: setters.userProfile,
       }),
     ),
     setters,
@@ -145,7 +138,6 @@ describe("useManageDeckWorkflow upload contracts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     spies.getSession.mockResolvedValue({ data: { session: { user: { id: "user-1" } } } });
-    spies.getProfile.mockResolvedValue(null);
     spies.completeUpload.mockResolvedValue({ id: "job-1" });
     spies.deleteSlideImages.mockResolvedValue(undefined);
   });

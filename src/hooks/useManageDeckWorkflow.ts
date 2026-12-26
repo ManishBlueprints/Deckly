@@ -7,13 +7,12 @@ import type { QueryClient } from "@tanstack/react-query";
 import { deckService } from "../services/deckService";
 import { deckStorageService } from "../services/deckStorageService";
 import { supabase } from "../services/supabase";
-import { userService } from "../services/userService";
 import { dataRoomService } from "../services/dataRoomService";
 import { MAX_DECK_PAGES, processPdfToImages } from "../workflows/deckProcessing";
 import { deckQueryKeys } from "./useDecks";
 import { userTotalStatsQueryKeys } from "./useUserTotalStats";
 import { documentProcessingService } from "../services/documentProcessingService";
-import { Deck, SlidePage, UserProfile } from "../types";
+import { Deck, SlidePage } from "../types";
 import * as Sentry from "@sentry/react";
 import { analyticsFailureCode, productAnalytics } from "../services/productAnalytics";
 
@@ -47,7 +46,6 @@ interface UseManageDeckWorkflowParams {
   setProgress: SetState<string>;
   setProgressPercent: SetState<number>;
   setError: SetState<string | null>;
-  setUserProfile: SetState<UserProfile | null>;
 }
 
 interface SubmitDeckParams {
@@ -89,25 +87,7 @@ export function useManageDeckWorkflow({
   setProgress,
   setProgressPercent,
   setError,
-  setUserProfile,
 }: UseManageDeckWorkflowParams) {
-  const fetchProfile = useCallback(async () => {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-
-    if (!session?.user) return;
-
-    try {
-      const profile = await userService.getProfile(session.user.id);
-      setUserProfile(profile);
-    } catch (err) {
-      console.error("Failed to fetch user profile:", err);
-      setUserProfile(null);
-      setError("Failed to load your profile. Some features may be limited.");
-    }
-  }, [setUserProfile, setError]);
-
   const loadExistingDeck = useCallback(
     async (id: string) => {
       try {
@@ -161,11 +141,10 @@ export function useManageDeckWorkflow({
   );
 
   useEffect(() => {
-    fetchProfile();
     if (editId) {
       loadExistingDeck(editId);
     }
-  }, [editId, fetchProfile, loadExistingDeck]);
+  }, [editId, loadExistingDeck]);
 
   const processPdfFile = useCallback(
     async (pdfFile: File, baseOffset = 0, range = 50) => {

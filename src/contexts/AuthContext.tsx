@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
 import * as Sentry from "@sentry/react";
 import { Session } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
@@ -113,10 +113,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   // TanStack Queries
-  const { data: profile, isLoading: profileLoading, isError: profileError } =
+  const { data: storedProfile, isLoading: profileLoading, isLoadingError: profileError } =
     useProfile(session?.user?.id);
+  const profile = useMemo(() => storedProfile?.premium_access
+    ? { ...storedProfile, tier: storedProfile.premium_access.effective_tier }
+    : storedProfile, [storedProfile]);
+  const userId = session?.user.id;
+  const grantExpiry = storedProfile?.premium_access?.expires_at;
   const { data: branding, isLoading: brandingLoading, isError: brandingError } =
     useBranding(session?.user?.id);
+
+  useEffect(() => {
+    if (!userId || !grantExpiry) return;
+    const expiresAt = Date.parse(grantExpiry);
+    if (!Number.isFinite(expiresAt)) return;
+    const queryKey = ["profile", userId];
+    let timer: ReturnType<typeof setTimeout>;
+    function scheduleExpiry() {
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        timer = setTimeout(scheduleExpiry, Math.min(remaining, 2_147_483_647));
+        return;
+      }
+      queryClient.setQueryData<UserProfile | null>(queryKey, (current) =>
+        current && current.premium_access?.expires_at === grantExpiry
+          ? { ...current, premium_access: null }
+          : current,
+      );
+      void queryClient.invalidateQueries({ queryKey });
+      void queryClient.invalidateQueries({ queryKey: ["my-entitlements"] });
+    }
+    scheduleExpiry();
+    return () => clearTimeout(timer);
+  }, [grantExpiry, queryClient, userId]);
 
   // Sync PostHog Identity
   useEffect(() => {
