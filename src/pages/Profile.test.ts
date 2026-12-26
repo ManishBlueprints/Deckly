@@ -18,7 +18,6 @@ vi.mock("../services/productAnalytics", () => ({
 
 afterEach(cleanup);
 
-it("requires charge confirmation for an active subscription with a stale period end", async () => {
   const subscription: Subscription = {
     id: "sub-id", plan_code: "SHARE_YEARLY", entitlement_tier: "PRO", billing_interval: "yearly",
     razorpay_subscription_id: "test-sub", provider_status: "active",
@@ -37,6 +36,8 @@ it("requires charge confirmation for an active subscription with a stale period 
       features: [],
     }],
   };
+
+it("requires charge confirmation for an active subscription with a stale period end", async () => {
   mocks.change.mockResolvedValue({ applied_immediately: true });
   render(createElement(TierSection, {
     currentTier: "RAISE",
@@ -51,4 +52,20 @@ it("requires charge confirmation for an active subscription with a stale period 
   expect(await screen.findByRole("alertdialog", { name: "Upgrade to Founder?" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Confirm and charge" }));
   expect(mocks.change).toHaveBeenCalledWith("PRO_PLUS", "yearly");
+});
+
+it("labels Share as a renewal change for an active Founder subscription with a stale date", () => {
+  const shareCatalog: PricingCatalog = {
+    tiers: [{ ...catalog.tiers[0], tier: "PRO", label: "Share", rank: 1 }],
+  };
+  render(createElement(TierSection, {
+    currentTier: "RAISE",
+    complimentaryAccess: { tier: "RAISE", effective_tier: "RAISE", expires_at: null },
+    upgradeSource: "profile_direct",
+    subscription: { ...subscription, entitlement_tier: "PRO_PLUS", plan_code: "FOUNDER_YEARLY" },
+    catalog: shareCatalog, catalogLoading: false, catalogError: null,
+    refreshBilling: async () => {}, onManageBilling: () => {},
+  }));
+  expect(screen.getByRole("button", { name: "Change at Renewal" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Upgrade to Share" })).toBeNull();
 });

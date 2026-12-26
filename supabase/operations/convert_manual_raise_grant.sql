@@ -22,8 +22,8 @@ BEGIN
     RAISE EXCEPTION 'Target does not match the confirmed manual Raise upgrade. No changes made.';
   END IF;
 
-  INSERT INTO public.premium_access_grants (user_id, tier, granted_by)
-  VALUES (v_user, 'RAISE', v_admin);
+  INSERT INTO public.premium_access_grants (user_id, tier, granted_by, legacy_profile_tier)
+  VALUES (v_user, 'RAISE', v_admin, 'RAISE');
   UPDATE public.profiles SET tier = 'FREE', updated_at = statement_timestamp() WHERE id = v_user;
   IF public.effective_tier_for_user(v_user) IS DISTINCT FROM 'RAISE' THEN
     RAISE EXCEPTION 'Conversion would change access. No changes made.';

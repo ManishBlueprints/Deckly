@@ -778,7 +778,9 @@ export function TierSection({ currentTier, complimentaryAccess, upgradeSource, o
   const liveSubscription = subscription && ["authenticated", "active"].includes(subscription.provider_status)
     ? subscription
     : null;
-  const comparisonTier = paidSubscription?.entitlement_tier ?? (complimentaryAccess ? "FREE" : currentTier);
+  const comparisonTier = liveSubscription?.entitlement_tier
+    ?? paidSubscription?.entitlement_tier
+    ?? (complimentaryAccess ? "FREE" : currentTier);
 
   useEffect(() => {
     if (!session?.user?.id) return;
@@ -1003,8 +1005,8 @@ export function TierSection({ currentTier, complimentaryAccess, upgradeSource, o
                 <span className="rounded-full border border-ui-primary/25 bg-ui-primary/10 px-2 py-0.5 text-[10px] font-semibold text-ui-primary">Active</span>
               </div>
               <p className="mt-1.5 text-sm text-ui-muted">
-                {subscription?.current_period_end && ["authenticated", "active"].includes(subscription.provider_status)
-                  ? `Paid plan ${subscription.cancel_at_period_end ? "ends" : "renews"} ${new Date(subscription.current_period_end).toLocaleDateString()}`
+                {paidSubscription?.current_period_end && ["authenticated", "active"].includes(paidSubscription.provider_status)
+                  ? `Paid plan ${paidSubscription.cancel_at_period_end ? "ends" : "renews"} ${new Date(paidSubscription.current_period_end).toLocaleDateString()}`
                   : complimentaryAccess ? null : "Upgrade whenever you need more rooms, storage, and analytics."}
               </p>
               {complimentaryAccess && <p className="mt-1.5 text-sm text-ui-muted">

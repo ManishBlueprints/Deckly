@@ -164,6 +164,12 @@ BEGIN
     OR NOT EXISTS (SELECT FROM public.decks WHERE id = v_protected_deck AND watermark_enabled) THEN
     RAISE EXCEPTION 'Ending Raise exposed a protected download or removed the owner preference';
   END IF;
+  IF public.get_deck_payload(v_paid_handle, 'protected', null)->>'watermark_text' IS DISTINCT FROM 'Confidential'
+    OR public.get_deck_payload(v_paid_handle, 'protected', null)->>'watermark_enabled' IS DISTINCT FROM 'true'
+    OR public.get_data_room_payload(v_paid_handle, 'protected-room', null)->0->>'watermark_enabled' IS DISTINCT FROM 'true'
+    OR public.get_data_room_payload(v_paid_handle, 'protected-room', null)->0->>'watermark_text' IS DISTINCT FROM 'Confidential' THEN
+    RAISE EXCEPTION 'Ending Raise removed the on-screen watermark';
+  END IF;
 
   UPDATE public.profiles SET handle = v_handle WHERE id = v_free;
   INSERT INTO public.decks(user_id, title, slug, status, allow_download)
