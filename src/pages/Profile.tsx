@@ -747,7 +747,7 @@ function IdentitySection({
 }
 
 /* ── Tier Section ── */
-function TierSection({ currentTier, complimentaryAccess, upgradeSource, onManageBilling, refreshBilling, subscription, catalog, catalogLoading, catalogError }: { currentTier: Tier; complimentaryAccess?: UserProfile["premium_access"]; upgradeSource: UpgradeSource; onManageBilling: () => void; refreshBilling: () => Promise<void>; subscription: Subscription | null | undefined; catalog: PricingCatalog | undefined; catalogLoading: boolean; catalogError: string | null }) {
+export function TierSection({ currentTier, complimentaryAccess, upgradeSource, onManageBilling, refreshBilling, subscription, catalog, catalogLoading, catalogError }: { currentTier: Tier; complimentaryAccess?: UserProfile["premium_access"]; upgradeSource: UpgradeSource; onManageBilling: () => void; refreshBilling: () => Promise<void>; subscription: Subscription | null | undefined; catalog: PricingCatalog | undefined; catalogLoading: boolean; catalogError: string | null }) {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">(
     "yearly",
   );
@@ -774,8 +774,9 @@ function TierSection({ currentTier, complimentaryAccess, upgradeSource, onManage
   };
   const billingCycleLabel = billingCycle === "yearly" ? "annual" : "monthly";
   const paidSubscription = subscriptionHasPaidAccess(subscription) ? subscription : null;
-  const liveSubscription = paidSubscription && ["authenticated", "active"].includes(paidSubscription.provider_status)
-    ? paidSubscription
+  // Billing can still charge for an upgrade when the cached period date has passed.
+  const liveSubscription = subscription && ["authenticated", "active"].includes(subscription.provider_status)
+    ? subscription
     : null;
   const comparisonTier = paidSubscription?.entitlement_tier ?? (complimentaryAccess ? "FREE" : currentTier);
 
@@ -821,9 +822,9 @@ function TierSection({ currentTier, complimentaryAccess, upgradeSource, onManage
     let checkoutCompleted = false;
     try {
       if (subscription) {
-        if (["authenticated", "active"].includes(subscription.provider_status)) {
-          const isSameTier = subscription.entitlement_tier === tier;
-          const isIntervalChange = isSameTier && subscription.billing_interval !== billingCycle;
+        if (liveSubscription) {
+          const isSameTier = liveSubscription.entitlement_tier === tier;
+          const isIntervalChange = isSameTier && liveSubscription.billing_interval !== billingCycle;
           if (isSameTier && !isIntervalChange) {
             toast.message(`${labelFor(tier)} on ${billingCycleLabel} billing is already active.`);
             return;
@@ -1071,14 +1072,14 @@ function TierSection({ currentTier, complimentaryAccess, upgradeSource, onManage
           const pricing = tierRecord(tierKey)?.prices;
           const limits = tierRecord(tierKey)?.limits;
           if (!pricing || !limits) return null;
-          const hasLiveSubscription = liveSubscription !== null;
           const isCurrent = comparisonTier === tierKey && (
             tierKey === "FREE" || !liveSubscription || liveSubscription.billing_interval === billingCycle
           );
           const isTopTier = tierKey === "RAISE";
           const TierIcon = tierIcons[tierKey];
           const price = getPricePerMonth(tierKey);
-          const isImmediateUpgrade = hasLiveSubscription && TIER_ORDER[tierKey] > TIER_ORDER[comparisonTier];
+          const isImmediateUpgrade = liveSubscription !== null
+            && TIER_ORDER[tierKey] > TIER_ORDER[liveSubscription.entitlement_tier];
           const isUpgrade = TIER_ORDER[tierKey] > TIER_ORDER[comparisonTier];
           const isIntervalChange = liveSubscription !== null
             && tierKey === liveSubscription.entitlement_tier

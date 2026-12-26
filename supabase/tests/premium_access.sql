@@ -111,6 +111,9 @@ DECLARE
   v_paid uuid := current_setting('test.premium_paid')::uuid;
   v_admin uuid := current_setting('test.premium_admin')::uuid;
   v_handle text := 'test-' || left(v_free::text, 8);
+  v_paid_handle text := 'test-' || left(v_paid::text, 8);
+  v_protected_deck uuid;
+  v_protected_room uuid;
   v_deck uuid;
   v_link uuid;
   v_room uuid;
@@ -131,12 +134,35 @@ BEGIN
     RAISE EXCEPTION 'Billing sync overwrote the grant';
   END IF;
 
+  UPDATE public.profiles SET handle = v_paid_handle WHERE id = v_paid;
+  INSERT INTO public.decks (user_id, title, slug, status, file_type, allow_download, watermark_enabled, watermark_text)
+  VALUES (v_paid, 'Protected deck', 'protected', 'PROCESSED', 'pdf', true, true, 'Confidential')
+  RETURNING id INTO v_protected_deck;
+  INSERT INTO public.deck_links (deck_id, link_name, link_alias, is_enabled, is_primary)
+  VALUES (v_protected_deck, 'Primary', 'protected', true, true);
+  INSERT INTO public.data_rooms (user_id, name, slug, is_public)
+  VALUES (v_paid, 'Protected room', 'protected-room', true) RETURNING id INTO v_protected_room;
+  INSERT INTO public.data_room_documents (data_room_id, deck_id, display_order)
+  VALUES (v_protected_room, v_protected_deck, 0);
+  IF (public.get_deck_payload(v_paid_handle, 'protected', null)->>'allow_download')::boolean IS DISTINCT FROM true
+    OR (public.get_data_room_payload(v_paid_handle, 'protected-room', null)->0->>'allow_download')::boolean
+      IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'An active Raise grant did not allow the protected download flow';
+  END IF;
+
   UPDATE public.premium_access_grants
   SET granted_at = now() - interval '2 days', expires_at = now() - interval '1 day'
   WHERE user_id = v_paid AND ended_at IS NULL;
   IF public.effective_tier_for_user(v_paid) IS DISTINCT FROM 'PRO'
     OR public.has_live_feature_for_user(v_paid, 'deck_watermarking') THEN
     RAISE EXCEPTION 'Expired grant continued to authorize Raise without cleanup';
+  END IF;
+  IF (SELECT allow_download FROM public.get_decks_public(v_paid_handle, 'protected')) IS DISTINCT FROM false
+    OR (public.get_deck_payload(v_paid_handle, 'protected', null)->>'allow_download')::boolean IS DISTINCT FROM false
+    OR (public.get_data_room_payload(v_paid_handle, 'protected-room', null)->0->>'allow_download')::boolean
+      IS DISTINCT FROM false
+    OR NOT EXISTS (SELECT FROM public.decks WHERE id = v_protected_deck AND watermark_enabled) THEN
+    RAISE EXCEPTION 'Ending Raise exposed a protected download or removed the owner preference';
   END IF;
 
   UPDATE public.profiles SET handle = v_handle WHERE id = v_free;
