@@ -1,0 +1,217 @@
+BEGIN;
+
+SELECT set_config('test.premium_admin', gen_random_uuid()::text, true);
+SELECT set_config('test.premium_free', gen_random_uuid()::text, true);
+SELECT set_config('test.premium_paid', gen_random_uuid()::text, true);
+
+INSERT INTO auth.users (id, email, raw_user_meta_data)
+SELECT current_setting(setting)::uuid, current_setting(setting) || '@example.invalid', '{}'
+FROM (VALUES ('test.premium_admin'), ('test.premium_free'), ('test.premium_paid')) AS accounts(setting);
+INSERT INTO public.admin_emails (email) VALUES (current_setting('test.premium_admin') || '@example.invalid');
+INSERT INTO public.subscriptions (
+  user_id, plan_code, entitlement_tier, billing_interval, razorpay_subscription_id, provider_status, current_period_end
+) VALUES (
+  current_setting('test.premium_paid')::uuid, 'FOUNDER_MONTHLY', 'PRO_PLUS', 'monthly',
+  'test_' || current_setting('test.premium_paid'), 'active', now() + interval '30 days'
+);
+SELECT public.apply_subscription_entitlement(
+  'test_' || current_setting('test.premium_paid'), 'active', null, null,
+  now(), now() + interval '30 days', false, null, null, '{}'
+);
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', current_setting('test.premium_free'), true);
+DO $$
+DECLARE v_user uuid := auth.uid();
+BEGIN
+  BEGIN
+    PERFORM public.admin_get_premium_access(v_user::text);
+    RAISE EXCEPTION 'Non-admin could look up an account';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.admin_set_premium_access(v_user, null, 'RAISE', null);
+    RAISE EXCEPTION 'Non-admin could grant access';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM 1 FROM public.premium_access_grants;
+    RAISE EXCEPTION 'Authenticated caller could read the raw grant ledger';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END;
+$$;
+
+SELECT set_config('request.jwt.claim.sub', current_setting('test.premium_admin'), true);
+DO $$
+DECLARE
+  v_free uuid := current_setting('test.premium_free')::uuid;
+  v_paid uuid := current_setting('test.premium_paid')::uuid;
+  v_result jsonb;
+  v_previous uuid;
+BEGIN
+  v_result := public.admin_get_premium_access(v_free || '@example.invalid');
+  IF v_result->>'id' IS DISTINCT FROM v_free::text THEN
+    RAISE EXCEPTION 'Exact account lookup failed';
+  END IF;
+  BEGIN
+    PERFORM public.admin_set_premium_access(v_free, null, 'RAISE', now() - interval '1 second');
+    RAISE EXCEPTION 'Accepted a past expiry';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+
+  v_result := public.admin_set_premium_access(v_free, null, 'RAISE', null);
+  IF v_result->>'effective_tier' IS DISTINCT FROM 'RAISE' OR v_result->>'base_tier' IS DISTINCT FROM 'FREE'
+    OR v_result->>'paid_tier' IS NOT NULL OR v_result #>> '{grant,expires_at}' IS NOT NULL THEN
+    RAISE EXCEPTION 'Permanent grant did not preserve baseline and billing';
+  END IF;
+
+  v_result := public.admin_set_premium_access(v_paid, null, 'PRO', now() + interval '1 week');
+  IF v_result->>'effective_tier' IS DISTINCT FROM 'PRO_PLUS' THEN
+    RAISE EXCEPTION 'Lower grant downgraded a paying customer';
+  END IF;
+  v_previous := (v_result #>> '{grant,id}')::uuid;
+  v_result := public.admin_set_premium_access(v_paid, v_previous, 'RAISE', now() + interval '1 week');
+  IF v_result->>'effective_tier' IS DISTINCT FROM 'RAISE' OR v_result->>'paid_tier' IS DISTINCT FROM 'PRO_PLUS' THEN
+    RAISE EXCEPTION 'Higher grant changed the billed plan or did not grant access';
+  END IF;
+  BEGIN
+    PERFORM public.admin_set_premium_access(v_paid, v_previous, null, null);
+    RAISE EXCEPTION 'An outdated preview could revoke the replacement grant';
+  EXCEPTION WHEN serialization_failure THEN NULL;
+  END;
+END;
+$$;
+
+SELECT set_config('request.jwt.claim.sub', current_setting('test.premium_free'), true);
+DO $$
+DECLARE v_user uuid := auth.uid();
+BEGIN
+  IF (public.get_current_user_tier_limit()).tier IS DISTINCT FROM 'RAISE'
+    OR (public.get_tier_limit_for_user(v_user)).tier IS DISTINCT FROM 'RAISE'
+    OR public.get_my_entitlements()->>'tier' IS DISTINCT FROM 'RAISE'
+    OR NOT public.has_live_feature_for_user(v_user, 'deck_watermarking')
+    OR (SELECT public.premium_access(p)->>'effective_tier' FROM public.profiles p WHERE p.id = v_user)
+      IS DISTINCT FROM 'RAISE' THEN
+    RAISE EXCEPTION 'User-facing and server-side entitlements disagree';
+  END IF;
+  IF public.premium_access(
+    jsonb_populate_record(NULL::public.profiles, jsonb_build_object('id', current_setting('test.premium_paid')))
+  ) IS NOT NULL THEN
+    RAISE EXCEPTION 'Profile computed field disclosed another account''s grant';
+  END IF;
+END;
+$$;
+
+RESET ROLE;
+RESET request.jwt.claim.sub;
+DO $$
+DECLARE
+  v_free uuid := current_setting('test.premium_free')::uuid;
+  v_paid uuid := current_setting('test.premium_paid')::uuid;
+  v_admin uuid := current_setting('test.premium_admin')::uuid;
+  v_handle text := 'test-' || left(v_free::text, 8);
+  v_deck uuid;
+  v_link uuid;
+  v_room uuid;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.subscriptions WHERE user_id = v_free)
+    OR NOT EXISTS (
+      SELECT 1 FROM public.premium_access_grants
+      WHERE user_id = v_paid AND tier = 'PRO' AND granted_by = v_admin AND ended_by = v_admin
+    ) THEN
+    RAISE EXCEPTION 'Grant created billing state or failed to record replacement history';
+  END IF;
+  PERFORM public.apply_subscription_entitlement(
+    'test_' || v_paid, 'active', null, null, now(), now() + interval '1 month',
+    false, null, null, '{"_deckly_plan_code":"SHARE_MONTHLY"}'
+  );
+  IF public.effective_tier_for_user(v_paid) IS DISTINCT FROM 'RAISE'
+    OR (SELECT tier FROM public.profiles WHERE id = v_paid) IS DISTINCT FROM 'PRO' THEN
+    RAISE EXCEPTION 'Billing sync overwrote the grant';
+  END IF;
+
+  UPDATE public.premium_access_grants
+  SET granted_at = now() - interval '2 days', expires_at = now() - interval '1 day'
+  WHERE user_id = v_paid AND ended_at IS NULL;
+  IF public.effective_tier_for_user(v_paid) IS DISTINCT FROM 'PRO'
+    OR public.has_live_feature_for_user(v_paid, 'deck_watermarking') THEN
+    RAISE EXCEPTION 'Expired grant continued to authorize Raise without cleanup';
+  END IF;
+
+  UPDATE public.profiles SET handle = v_handle WHERE id = v_free;
+  INSERT INTO public.decks(user_id, title, slug, status, allow_download)
+  VALUES (v_free, 'Premium access test', 'test-deck', 'PROCESSED', true)
+  RETURNING id INTO v_deck;
+  INSERT INTO public.deck_links(deck_id, link_name, link_alias, is_enabled, is_primary)
+  VALUES (v_deck, 'Primary', 'test-deck', true, true) RETURNING id INTO v_link;
+  IF (SELECT allow_download FROM public.get_decks_public(v_handle, 'test-deck')) IS DISTINCT FROM true
+    OR (public.get_deck_payload(v_handle, 'test-deck', null)->>'allow_download')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Public sharing ignored the owner''s grant';
+  END IF;
+
+  INSERT INTO public.data_rooms(user_id, name, slug)
+  VALUES (v_free, 'Retention test', 'retention-test') RETURNING id INTO v_room;
+  INSERT INTO public.data_room_documents(data_room_id, deck_id, display_order) VALUES (v_room, v_deck, 0);
+  UPDATE public.premium_access_grants SET granted_at = now() - interval '15 days'
+  WHERE user_id = v_free AND ended_at IS NULL;
+  INSERT INTO public.deck_download_events(
+    request_id, deck_id, owner_user_id, visitor_id, source_type, deck_link_id, data_room_id, downloaded_at
+  ) VALUES
+    (gen_random_uuid(), v_deck, v_free, 'before-grant', 'deck_link', v_link, null, now() - interval '20 days'),
+    (gen_random_uuid(), v_deck, v_free, 'during-grant-link', 'deck_link', v_link, null, now() - interval '10 days'),
+    (gen_random_uuid(), v_deck, v_free, 'during-grant-room', 'data_room', null, v_room, now() - interval '10 days'),
+    (gen_random_uuid(), v_deck, v_free, 'recent-link', 'deck_link', v_link, null, now() - interval '1 day'),
+    (gen_random_uuid(), v_deck, v_free, 'recent-room', 'data_room', null, v_room, now() - interval '1 day');
+END;
+$$;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', current_setting('test.premium_admin'), true);
+DO $$
+DECLARE
+  v_free uuid := current_setting('test.premium_free')::uuid;
+  v_grant uuid := (public.admin_get_premium_access(v_free::text) #>> '{grant,id}')::uuid;
+  v_result jsonb;
+BEGIN
+  v_result := public.admin_set_premium_access(v_free, v_grant, null, null);
+  IF v_result->>'effective_tier' IS DISTINCT FROM 'FREE' OR v_result->>'grant' IS NOT NULL THEN
+    RAISE EXCEPTION 'Revocation did not restore baseline access';
+  END IF;
+  IF (SELECT allow_download FROM public.get_decks_public('test-' || left(v_free::text, 8), 'test-deck'))
+      IS DISTINCT FROM false
+    OR (public.get_deck_payload('test-' || left(v_free::text, 8), 'test-deck', null)->>'allow_download')::boolean
+      IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'Public sharing did not enforce revoked download access';
+  END IF;
+END;
+$$;
+
+SELECT set_config('request.jwt.claim.sub', current_setting('test.premium_free'), true);
+DO $$
+DECLARE
+  v_deck uuid := (SELECT id FROM public.decks WHERE user_id = auth.uid());
+  v_room uuid := (SELECT id FROM public.data_rooms WHERE user_id = auth.uid());
+BEGIN
+  IF get_deck_download_analytics(v_deck)->>'total_downloads' IS DISTINCT FROM '2'
+    OR get_data_room_download_analytics(v_room)->>'total_downloads' IS DISTINCT FROM '1'
+    OR (SELECT count(*) FROM public.deck_download_events WHERE deck_id = v_deck) <> 2 THEN
+    RAISE EXCEPTION 'Revoked grant did not limit download analytics reads to the Free window';
+  END IF;
+END;
+$$;
+
+RESET ROLE;
+DO $$
+DECLARE v_user uuid := current_setting('test.premium_free')::uuid;
+BEGIN
+  PERFORM public.purge_expired_deck_download_events();
+  IF EXISTS (SELECT FROM public.deck_download_events WHERE owner_user_id = v_user AND visitor_id = 'before-grant')
+    OR (SELECT count(*) FROM public.deck_download_events
+        WHERE owner_user_id = v_user AND visitor_id IN ('during-grant-link', 'during-grant-room')) <> 2 THEN
+    RAISE EXCEPTION 'The purge did not preserve only the older events covered by the grant';
+  END IF;
+END;
+$$;
+
+ROLLBACK;

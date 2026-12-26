@@ -2,6 +2,13 @@
 // accounts. Their customer-facing names are Share and Founder respectively.
 export type Tier = "FREE" | "PRO" | "PRO_PLUS" | "RAISE";
 
+export const TIER_ORDER: Record<Tier, number> = {
+  FREE: 0,
+  PRO: 1,
+  PRO_PLUS: 2,
+  RAISE: 3,
+};
+
 export interface TierConfig {
   days: number;
   label: string;

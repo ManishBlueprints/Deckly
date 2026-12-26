@@ -9,7 +9,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { normalizeSlug } from "../utils/slug";
 import { TIER_CONFIG } from "../constants/tiers";
 import { useTierFeatureAccess } from "../hooks/useTierEntitlements";
-import { Deck, UserProfile } from "../types";
+import { Deck } from "../types";
 import { TierUpsellModal } from "../components/dashboard/TierUpsellModal";
 import { upgradeSourceForFeature } from "../services/upgradeAttribution";
 import { WorkspaceShell } from "../components/layout/WorkspaceShell";
@@ -51,13 +51,12 @@ function ManageDeck() {
     "raw",
   );
   const [fileType, setFileType] = useState<string>("pdf");
-  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [showUpsell, setShowUpsell] = useState(false);
   const [upsellFeature, setUpsellFeature] = useState("");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { profile: authProfile } = useAuth();
+  const { profile: userProfile } = useAuth();
   const queryClient = useQueryClient();
   const accessControls = useTierFeatureAccess(userProfile?.tier, "access_controls", Boolean(userProfile));
   const downloadControls = useTierFeatureAccess(userProfile?.tier, "deck_downloads", Boolean(userProfile));
@@ -88,7 +87,6 @@ function ManageDeck() {
     setProgress,
     setProgressPercent,
     setError,
-    setUserProfile,
   });
 
   // Clear uploadError when profile becomes available
@@ -210,7 +208,7 @@ function ManageDeck() {
         ? { ...current, watermark_status: "pending" }
         : current);
       setProgress("Watermark queued");
-      queryClient.invalidateQueries({ queryKey: ["decks", authProfile?.id] });
+      queryClient.invalidateQueries({ queryKey: ["decks", userProfile?.id] });
     } catch (watermarkError) {
       console.error("Watermark retry failed:", watermarkError);
       setExistingDeck((current) => current
@@ -277,7 +275,7 @@ function ManageDeck() {
               description={description}
               isCheckingSlug={isCheckingSlug}
               isSlugAvailable={isSlugAvailable}
-              authHandle={authProfile?.handle}
+              authHandle={userProfile?.handle}
               userProfile={userProfile}
               onTitleChange={setTitle}
               onSlugChange={(value) => setSlug(normalizeSlug(value))}

@@ -3,10 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, CreditCard, ExternalLink, ReceiptText } from "lucide-react";
 import { toast } from "sonner";
 import { TIER_CONFIG, type Tier } from "../../constants/tiers";
+import type { UserProfile } from "../../types";
 import { billingHistoryQueryKey } from "../../hooks/useSubscriptionState";
 import { subscriptionService, type Subscription } from "../../services/subscriptionService";
 import { cn } from "../../lib/utils";
-import { formatBillingAmount, formatBillingDate, invoiceDate, planLabelForCode } from "../../utils/billingPresentation";
+import { formatBillingAmount, formatBillingDate, invoiceDate, planLabelForCode, subscriptionHasPaidAccess } from "../../utils/billingPresentation";
 import { productAnalytics } from "../../services/productAnalytics";
 import { ProfileSectionHeader } from "./ProfileSectionPrimitives";
 import {
@@ -22,6 +23,7 @@ import {
 
 type BillingSectionProps = {
   currentTier: Tier;
+  complimentaryAccess?: UserProfile["premium_access"];
   onManagePlan: () => void;
   profileId: string | undefined;
   subscription: Subscription | null | undefined;
@@ -31,6 +33,7 @@ type BillingSectionProps = {
 
 export function BillingSection({
   currentTier,
+  complimentaryAccess,
   onManagePlan,
   profileId,
   subscription,
@@ -98,7 +101,8 @@ export function BillingSection({
   const canCancel = Boolean(subscription && !subscription.cancel_at_period_end && (status === "authenticated" || status === "active"));
   const isInactiveCheckout = status === "created" || status === "expired";
   const subscriptionIsLive = status === "authenticated" || status === "active";
-  const subscriptionStateLabel = subscriptionIsLive ? "Active" : status ? status.replaceAll("_", " ") : "Free";
+  const subscriptionIncludesAccess = subscriptionHasPaidAccess(subscription);
+  const subscriptionStateLabel = subscriptionIsLive ? "Active" : status ? status.replaceAll("_", " ") : "No subscription";
 
   return (
     <div className="space-y-8">
@@ -169,9 +173,9 @@ export function BillingSection({
               <p className="text-sm font-medium text-ui-text">No active subscription</p>
               <p className="mt-2 text-sm leading-relaxed text-ui-muted">Your previous checkout did not complete, so no payment method was saved and no plan was activated.</p>
             </div>
-          ) : !subscription || currentTier === "FREE" ? (
+          ) : !subscriptionIncludesAccess ? (
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="max-w-xl text-sm leading-relaxed text-ui-muted">You are currently on Free. Choose a paid plan whenever you are ready to unlock more rooms, storage, and analytics.</p>
+              <p className="max-w-xl text-sm leading-relaxed text-ui-muted">You do not have an active paid subscription.</p>
               <button type="button" onClick={onManagePlan} className="h-10 shrink-0 rounded-[8px] bg-ui-primary px-4 text-sm font-semibold text-ui-primary-text transition-all hover:brightness-95">Choose a plan</button>
             </div>
           ) : (
@@ -190,6 +194,9 @@ export function BillingSection({
                 <p className="mt-2 text-xs leading-relaxed text-ui-muted">{subscription.cancel_at_period_end ? "Your plan will not renew again." : "Razorpay will charge your authorised payment method then."}</p>
               </div>
             </div>
+          )}
+          {complimentaryAccess && (
+            <p className="mt-3 text-sm text-ui-muted">Complimentary {TIER_CONFIG[complimentaryAccess.tier].planLabel} access is managed separately and has no charge.</p>
           )}
 
           {subscription?.pending_plan_code && (

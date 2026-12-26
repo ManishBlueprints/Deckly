@@ -29,6 +29,8 @@ vi.mock("./components/layout/WorkspaceShell", () => ({
     createElement("main", null, createElement("h1", null, title), children),
 }));
 vi.mock("./pages/Home", () => ({ default: () => "Dashboard content" }));
+vi.mock("./pages/Login", () => ({ default: () => "Sign in form" }));
+vi.mock("./pages/Profile", () => ({ default: () => "Profile content" }));
 
 const session = { user: { id: "test-owner" } };
 
@@ -46,7 +48,8 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("starts the deck request during profile loading and renders before branding for a returning user", async () => {
+it.each(["/", "/login"])("loads decks early and renders before branding for a returning user entering at %s", async (entryPath) => {
+  window.history.replaceState(null, "", entryPath);
   const auth = { session, loading: false, brandingLoading: true };
   mocks.useAuth.mockReturnValue({ ...auth, profileLoading: true });
 
@@ -61,12 +64,14 @@ it("starts the deck request during profile loading and renders before branding f
   });
   rerender();
 
-  expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
   expect(await screen.findByText("Dashboard content")).toBeTruthy();
+  expect(window.location.pathname).toBe("/");
   expect(mocks.getDecksWithAnalytics).toHaveBeenCalledTimes(1);
 });
 
-it("waits for branding before routing a legacy user whose onboarding depends on workspace identity", async () => {
+it.each(["/", "/login"])("waits for branding when onboarding depends on workspace identity at %s", async (entryPath) => {
+  window.history.replaceState(null, "", entryPath);
   const auth = { session, loading: false, profile: { handle: "test-owner" } };
   mocks.useAuth.mockReturnValue({ ...auth, brandingLoading: true });
 
@@ -78,4 +83,29 @@ it("waits for branding before routing a legacy user whose onboarding depends on 
 
   expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
   expect(window.location.pathname).toBe("/");
+});
+
+it("keeps signed-out visitors on the sign-in form without fetching decks", async () => {
+  window.history.replaceState(null, "", "/login");
+  mocks.useAuth.mockReturnValue({ session: null, loading: false });
+
+  renderApp();
+
+  expect(await screen.findByText("Sign in form")).toBeTruthy();
+  expect(window.location.pathname).toBe("/login");
+  expect(mocks.getDecksWithAnalytics).not.toHaveBeenCalled();
+});
+
+it("sends signed-in visitors with incomplete onboarding to their next step", async () => {
+  window.history.replaceState(null, "", "/login");
+  mocks.useAuth.mockReturnValue({
+    session,
+    loading: false,
+    profile: { tutorial_state: { workspace_setup_completed: true } },
+  });
+
+  renderApp();
+
+  expect(await screen.findByText("Profile content")).toBeTruthy();
+  expect(window.location.pathname + window.location.search).toBe("/profile?onboarding=about-you");
 });
