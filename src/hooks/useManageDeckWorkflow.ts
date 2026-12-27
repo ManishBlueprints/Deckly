@@ -56,6 +56,7 @@ interface SubmitDeckParams {
   requireEmail: boolean;
   requirePassword: boolean;
   allowDownload: boolean;
+  downloadSettingTouched?: boolean;
   watermarkEnabled: boolean;
   watermarkText: string;
   viewPassword: string;
@@ -174,6 +175,7 @@ export function useManageDeckWorkflow({
       requireEmail,
       requirePassword,
       allowDownload,
+      downloadSettingTouched = false,
       watermarkEnabled,
       watermarkText,
       viewPassword,
@@ -258,9 +260,7 @@ export function useManageDeckWorkflow({
             requirePassword,
             viewPassword: finalViewPassword,
             expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-            allowDownload: editId && allowDownload === Boolean(existingDeck?.allow_download)
-              ? undefined
-              : allowDownload,
+            allowDownload: !editId || downloadSettingTouched ? allowDownload : false,
             watermarkEnabled,
             watermarkText: watermarkEnabled ? normalizedWatermarkText : null,
           });
@@ -366,7 +366,7 @@ export function useManageDeckWorkflow({
               ...(file ? { extracted_text: null } : {}),
               require_email: requireEmail,
               require_password: requirePassword,
-              ...(allowDownload !== Boolean(existingDeck?.allow_download) && { allow_download: allowDownload }),
+              ...(downloadSettingTouched && { allow_download: allowDownload }),
               watermark_enabled: watermarkEnabled,
               watermark_text: watermarkEnabled ? normalizedWatermarkText : null,
               view_password: finalViewPassword,

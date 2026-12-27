@@ -46,6 +46,7 @@ export function DeckSettingsForm({
     deck.require_password || false,
   );
   const [allowDownload, setAllowDownload] = useState(deck.allow_download || false);
+  const [downloadSettingTouched, setDownloadSettingTouched] = useState(false);
   const [watermarkEnabled, setWatermarkEnabled] = useState(deck.watermark_enabled || false);
   const [watermarkText, setWatermarkText] = useState(deck.watermark_text || "");
   const [watermarkStatus, setWatermarkStatus] = useState(deck.watermark_status || "disabled");
@@ -213,7 +214,7 @@ export function DeckSettingsForm({
         ...(newFile ? { extracted_text: null } : {}),
         require_email: requireEmail,
         require_password: requirePassword,
-        ...(allowDownload !== Boolean(deck.allow_download) && { allow_download: allowDownload }),
+        ...(downloadSettingTouched && { allow_download: allowDownload }),
         watermark_enabled: watermarkEnabled,
         watermark_text: watermarkEnabled ? normalizedWatermarkText : null,
         view_password: finalViewPassword ?? undefined,
@@ -284,6 +285,8 @@ export function DeckSettingsForm({
       uploadedFileName = "";
       uploadedSlideImageKeys = [];
 
+      setAllowDownload(Boolean(updated.allow_download));
+      setDownloadSettingTouched(false);
       onUpdate({
         ...updated,
         watermark_status: resultingWatermarkStatus,
@@ -376,7 +379,10 @@ export function DeckSettingsForm({
         requirePassword={requirePassword}
         setRequirePassword={setRequirePassword}
         allowDownload={allowDownload}
-        setAllowDownload={setAllowDownload}
+        setAllowDownload={(enabled) => {
+          setDownloadSettingTouched(true);
+          setAllowDownload(enabled);
+        }}
         accessUpgradeTier={accessControls.upgradeTier}
         canUseAccessControls={accessControls.access.state === "available"}
         accessControlsLoading={accessControls.isLoading}

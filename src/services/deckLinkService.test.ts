@@ -137,9 +137,9 @@ describe("deckLinkService", () => {
     );
   });
 
-  it("reads only the links table when the deck and workspace slugs are supplied", async () => {
+  it("uses the current joined slug without a separate metadata request", async () => {
     mocks.queueResponse("deck_links.select", {
-      data: [{ id: "link-1", deck_id: "deck-1", link_alias: null }],
+      data: [{ id: "link-1", deck_id: "deck-1", link_alias: null, deck: { slug: "renamed-round" } }],
       error: null,
     });
 
@@ -147,7 +147,7 @@ describe("deckLinkService", () => {
       location: { slug: "seed-round", workspaceSlug: "founder" },
     });
 
-    expect(links[0].share_url).toBe("http://localhost:5173/founder/seed-round");
+    expect(links[0].share_url).toBe("http://localhost:5173/founder/renamed-round");
     expect(getRequiredDeckUserId).toHaveBeenCalledWith("user-1");
     expect(mocks.mockSupabase.from).toHaveBeenCalledExactlyOnceWith("deck_links");
   });
@@ -279,6 +279,7 @@ describe("deckLinkService", () => {
           deck_id: "deck-1",
           link_name: "Default Link",
           link_alias: null,
+          deck: { slug: "seed-round" },
           public_token: "0123456789abcdef0123456789abcdef",
           is_enabled: true,
           is_primary: true,
@@ -338,6 +339,7 @@ describe("deckLinkService", () => {
             deck_id: "deck-1",
             link_name: "Default Link",
             link_alias: null,
+            deck: { slug: "seed-round" },
             public_token: "0123456789abcdef0123456789abcdef",
             is_enabled: true,
             is_primary: true,

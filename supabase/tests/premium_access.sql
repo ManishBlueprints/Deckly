@@ -332,6 +332,38 @@ BEGIN
   IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
     RAISE EXCEPTION 'Restoring a paid plan after passive expiry revived downloads';
   END IF;
+
+  v_regrant := (public.admin_set_premium_access(v_user, v_regrant, 'RAISE', clock_timestamp() + interval '1 day') #>> '{grant,id}')::uuid;
+  UPDATE public.decks SET allow_download = true WHERE id = v_deck;
+  UPDATE public.profiles SET tier = 'FREE' WHERE id = v_user;
+  IF NOT (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'A downgrade with a continuing grant should keep the owner setting';
+  END IF;
+  v_regrant := (public.admin_set_premium_access(v_user, v_regrant, 'PRO', clock_timestamp() + interval '1 day') #>> '{grant,id}')::uuid;
+  IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'Replacing a finite grant kept a setting that could cross an expiry gap at commit';
+  END IF;
+  UPDATE public.decks SET allow_download = true WHERE id = v_deck;
+  UPDATE public.profiles SET tier = 'PRO' WHERE id = v_user;
+  IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'A paid restoration kept a setting that could cross an expiry gap at commit';
+  END IF;
+
+  UPDATE public.decks SET allow_download = true WHERE id = v_deck;
+  v_job := gen_random_uuid();
+  INSERT INTO public.document_processing_jobs (
+    id, deck_id, user_id, operation, status, source_content_revision, deadline_at,
+    created_at, publish_claim_token, requested_deck_updates
+  ) VALUES (
+    v_job, v_deck, v_user, 'office_publish', 'publishing', gen_random_uuid(), now() + interval '1 hour',
+    clock_timestamp(), v_publish_token, '{"title":"Replacement","allow_download":null}'
+  );
+  PERFORM public.publish_document_processing_job(
+    v_job, v_publish_token, v_user || '/replacement.pdf', v_user || '/replacement.webp', 100, 1
+  );
+  IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'Publishing a legacy null download setting did not default safely to off';
+  END IF;
 END;
 $$;
 

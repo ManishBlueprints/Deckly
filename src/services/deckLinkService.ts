@@ -14,6 +14,8 @@ type DeckOwnerMeta = {
 };
 
 type DeckLinkRow = Omit<DeckLink, "share_url">;
+type DeckLinkRowWithSlug = DeckLinkRow & { deck: { slug: string } };
+const deckLinkColumns = "id, deck_id, link_name, link_alias, public_token, is_enabled, is_primary, created_at, updated_at";
 
 export type DeckLinkLocation = Pick<DeckOwnerMeta, "slug" | "workspaceSlug">;
 
@@ -123,15 +125,23 @@ export const deckLinkService = {
         : await getDeckOwnerMeta(deckId, providedUserId, signal);
       signal.throwIfAborted();
 
-      const { data, error } = await supabase
-        .from("deck_links")
-        .select("id, deck_id, link_name, link_alias, public_token, is_enabled, is_primary, created_at, updated_at")
+      const table = supabase.from("deck_links");
+      const query = location
+        ? table.select(`${deckLinkColumns}, deck:decks!inner(slug)` as const)
+        : table.select(deckLinkColumns);
+      const { data, error } = await query
         .eq("deck_id", ownerMeta.deckId)
         .order("created_at", { ascending: true })
         .abortSignal(signal);
 
       if (error) throw error;
 
+      if (location) {
+        return ((data ?? []) as unknown as DeckLinkRowWithSlug[]).map(({ deck, ...link }) => ({
+          ...link,
+          share_url: getDeckLinkShareUrl(ownerMeta.workspaceSlug, link.link_alias || deck.slug),
+        }));
+      }
       return hydrateDeckLinks((data ?? []) as DeckLinkRow[], ownerMeta);
     };
 

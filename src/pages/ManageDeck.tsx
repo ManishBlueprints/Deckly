@@ -37,6 +37,7 @@ function ManageDeck() {
   const [requireEmail, setRequireEmail] = useState(false);
   const [requirePassword, setRequirePassword] = useState(false);
   const [allowDownload, setAllowDownload] = useState(false);
+  const [downloadSettingTouched, setDownloadSettingTouched] = useState(false);
   const [watermarkEnabled, setWatermarkEnabled] = useState(false);
   const [watermarkText, setWatermarkText] = useState("");
   const [viewPassword, setViewPassword] = useState("");
@@ -58,6 +59,10 @@ function ManageDeck() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { profile: userProfile } = useAuth();
   const queryClient = useQueryClient();
+  const loadDownloadSetting = React.useCallback((value: React.SetStateAction<boolean>) => {
+    setDownloadSettingTouched(false);
+    setAllowDownload(value);
+  }, []);
   const accessControls = useTierFeatureAccess(userProfile?.tier, "access_controls", Boolean(userProfile));
   const downloadControls = useTierFeatureAccess(userProfile?.tier, "deck_downloads", Boolean(userProfile));
   const watermarkControls = useTierFeatureAccess(userProfile?.tier, "deck_watermarking", Boolean(userProfile));
@@ -76,7 +81,7 @@ function ManageDeck() {
     setDescription,
     setRequireEmail,
     setRequirePassword,
-    setAllowDownload,
+    setAllowDownload: loadDownloadSetting,
     setWatermarkEnabled,
     setWatermarkText,
     setFileType,
@@ -183,6 +188,7 @@ function ManageDeck() {
       requireEmail,
       requirePassword,
       allowDownload,
+      downloadSettingTouched,
       watermarkEnabled,
       watermarkText,
       viewPassword,
@@ -286,7 +292,8 @@ function ManageDeck() {
               analyticsContext={{ source_surface: "document_editor", workspace_id: userProfile?.id, plan: userProfile?.tier, deck_id: existingDeck?.id, file_type: fileType, is_edit: Boolean(editId) }}
               requireEmail={requireEmail}
               requirePassword={requirePassword}
-              allowDownload={allowDownload}
+              allowDownload={editId && file && fileType !== "pdf" && conversionMode === "interactive" && !downloadSettingTouched
+                ? false : allowDownload}
               accessUpgradeTier={accessControls.upgradeTier}
               canUseAccessControls={accessControls.access.state === "available"}
               downloadUpgradeTier={downloadControls.upgradeTier}
@@ -299,7 +306,10 @@ function ManageDeck() {
               expiresAt={expiresAt}
               onRequireEmailChange={setRequireEmail}
               onRequirePasswordChange={setRequirePassword}
-              onAllowDownloadChange={setAllowDownload}
+              onAllowDownloadChange={(enabled) => {
+                setDownloadSettingTouched(true);
+                setAllowDownload(enabled);
+              }}
               onAccessUpsell={() => {
                 setUpsellFeature("Email capture, password protection and expiry");
                 setShowUpsell(true);

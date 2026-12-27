@@ -14,6 +14,7 @@ const spies = vi.hoisted(() => ({
   deleteSlideImages: vi.fn(),
   from: vi.fn(),
   getSession: vi.fn(),
+  getDeckById: vi.fn(),
   invalidateQueries: vi.fn(),
   prepareOfficeUpload: vi.fn(),
   processPdfToImages: vi.fn(),
@@ -36,7 +37,7 @@ vi.mock("../services/dataRoomService", () => ({
 }));
 
 vi.mock("../services/deckService", () => ({
-  deckService: { cleanupWatermarkedDeck: spies.cleanupWatermarkedDeck },
+  deckService: { cleanupWatermarkedDeck: spies.cleanupWatermarkedDeck, getDeckById: spies.getDeckById },
 }));
 
 vi.mock("../services/deckStorageService", () => ({
@@ -174,6 +175,25 @@ describe("useManageDeckWorkflow upload contracts", () => {
     expect(spies.uploadPreparedOfficeSource).toHaveBeenCalledWith("https://upload.example", file);
     expect(spies.completeUpload).toHaveBeenCalledWith("job-1");
     expect(navigate).toHaveBeenCalledWith("/content");
+  });
+
+  it.each([
+    { touched: false, expected: false },
+    { touched: true, expected: true },
+  ])("sends an explicit safe download choice for Office replacement (touched: $touched)", async ({ touched, expected }) => {
+    const existingDeck = { id: "deck-1", user_id: "user-1", title: "Deck", slug: "deck", allow_download: true };
+    spies.getDeckById.mockResolvedValue(existingDeck);
+    spies.prepareOfficeUpload.mockResolvedValue({ jobId: "job-1", deckId: "deck-1", uploadUrl: "https://upload.example" });
+    const { result } = renderWorkflow("deck-1");
+    const file = new File(["presentation"], "deck.pptx");
+    await act(async () => {
+      await result.current.submitDeck(submitParams({
+        existingDeck, file, fileType: "pptx", allowDownload: true, downloadSettingTouched: touched,
+      }));
+    });
+    expect(spies.prepareOfficeUpload).toHaveBeenCalledWith(expect.objectContaining({
+      replacementDeckId: "deck-1", allowDownload: expected,
+    }));
   });
 
   it("uploads a raw PowerPoint directly without queuing document conversion", async () => {
