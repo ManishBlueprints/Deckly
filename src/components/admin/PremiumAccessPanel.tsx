@@ -74,14 +74,19 @@ export function PremiumAccessPanel() {
 
   function previewGrant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const date = expiry ? new Date(expiry) : null;
     setError("");
     setMessage("");
-    if (date && (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now())) {
-      setError("Choose an expiry in the future, or leave it blank for no expiry.");
-      return;
+    let expiresAt = account?.grant?.active ? account.grant.expires_at : null;
+    // A local date field may lose the original UTC offset and seconds.
+    if (expiry !== localDateInput(expiresAt)) {
+      const date = expiry ? new Date(expiry) : null;
+      if (date && (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now())) {
+        setError("Choose an expiry in the future, or leave it blank for no expiry.");
+        return;
+      }
+      expiresAt = date?.toISOString() ?? null;
     }
-    setConfirmation({ tier, expiresAt: date?.toISOString() ?? null });
+    setConfirmation({ tier, expiresAt });
   }
 
   return (

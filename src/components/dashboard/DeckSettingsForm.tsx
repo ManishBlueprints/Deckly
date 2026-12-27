@@ -213,7 +213,7 @@ export function DeckSettingsForm({
         ...(newFile ? { extracted_text: null } : {}),
         require_email: requireEmail,
         require_password: requirePassword,
-        allow_download: allowDownload,
+        ...(allowDownload !== Boolean(deck.allow_download) && { allow_download: allowDownload }),
         watermark_enabled: watermarkEnabled,
         watermark_text: watermarkEnabled ? normalizedWatermarkText : null,
         view_password: finalViewPassword ?? undefined,

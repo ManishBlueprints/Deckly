@@ -76,3 +76,38 @@ it("restores from the auth event and records session, profile, and branding span
   view.unmount();
   expect(mocks.unsubscribe).toHaveBeenCalledOnce();
 });
+
+it("checks a perceived expiry once and keeps access while the server says the grant is active", async () => {
+  vi.useFakeTimers({ now: new Date("2026-12-26T12:00:00Z") });
+  const client = new QueryClient();
+  const activeProfile = {
+    id: "test-owner", tier: "FREE",
+    premium_access: { tier: "RAISE", effective_tier: "RAISE", expires_at: "2026-12-26T11:59:00Z" },
+  };
+  mocks.getProfile.mockReset()
+    .mockResolvedValueOnce(activeProfile)
+    .mockResolvedValueOnce(activeProfile)
+    .mockImplementation(() => new Promise(() => {}));
+  mocks.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: mocks.unsubscribe } } });
+
+  function Access() {
+    return useAuth().profile?.tier;
+  }
+
+  const view = render(createElement(QueryClientProvider, { client },
+    createElement(AuthProvider, { children: createElement(Access) }),
+  ));
+  try {
+    const [onAuthStateChange] = mocks.onAuthStateChange.mock.lastCall!;
+    await act(async () => onAuthStateChange("INITIAL_SESSION", { user: { id: "test-owner" } }));
+    for (let index = 0; index < 4; index++) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    }
+    expect(screen.getByText("RAISE")).toBeTruthy();
+    expect(mocks.getProfile).toHaveBeenCalledTimes(2);
+  } finally {
+    view.unmount();
+    client.clear();
+    vi.useRealTimers();
+  }
+});

@@ -258,7 +258,9 @@ export function useManageDeckWorkflow({
             requirePassword,
             viewPassword: finalViewPassword,
             expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-            allowDownload,
+            allowDownload: editId && allowDownload === Boolean(existingDeck?.allow_download)
+              ? undefined
+              : allowDownload,
             watermarkEnabled,
             watermarkText: watermarkEnabled ? normalizedWatermarkText : null,
           });
@@ -364,7 +366,7 @@ export function useManageDeckWorkflow({
               ...(file ? { extracted_text: null } : {}),
               require_email: requireEmail,
               require_password: requirePassword,
-              allow_download: allowDownload,
+              ...(allowDownload !== Boolean(existingDeck?.allow_download) && { allow_download: allowDownload }),
               watermark_enabled: watermarkEnabled,
               watermark_text: watermarkEnabled ? normalizedWatermarkText : null,
               view_password: finalViewPassword,

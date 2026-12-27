@@ -246,4 +246,93 @@ BEGIN
 END;
 $$;
 
+DO $$
+DECLARE
+  v_user uuid := gen_random_uuid();
+  v_admin uuid := current_setting('test.premium_admin')::uuid;
+  v_handle text := 'test-' || left(v_user::text, 8);
+  v_grant uuid;
+  v_regrant uuid;
+  v_deck uuid;
+  v_link uuid;
+  v_room uuid;
+  v_legacy_event uuid := gen_random_uuid();
+  v_job uuid := gen_random_uuid();
+  v_publish_token uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES (v_user, v_user || '@example.invalid', '{}');
+  UPDATE public.profiles SET tier = 'PRO', handle = v_handle WHERE id = v_user;
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  v_grant := (public.admin_set_premium_access(v_user, null, 'RAISE', null) #>> '{grant,id}')::uuid;
+  UPDATE public.premium_access_grants
+  SET legacy_profile_tier = 'RAISE', granted_at = now() - interval '2 days'
+  WHERE id = v_grant;
+  INSERT INTO public.decks(user_id, title, slug, status, allow_download)
+  VALUES (v_user, 'Access interruption test', 'interruption', 'PROCESSED', true) RETURNING id INTO v_deck;
+  INSERT INTO public.deck_links(deck_id, link_name, link_alias, is_enabled, is_primary)
+  VALUES (v_deck, 'Primary', 'interruption', true, true) RETURNING id INTO v_link;
+  INSERT INTO public.data_rooms(user_id, name, slug, is_public)
+  VALUES (v_user, 'Interruption room', 'interruption-room', true) RETURNING id INTO v_room;
+  INSERT INTO public.data_room_documents(data_room_id, deck_id, display_order) VALUES (v_room, v_deck, 0);
+  INSERT INTO public.deck_download_events(
+    id, request_id, deck_id, owner_user_id, visitor_id, source_type, deck_link_id, downloaded_at
+  ) VALUES (v_legacy_event, gen_random_uuid(), v_deck, v_user, 'legacy-raise', 'deck_link', v_link, now() - interval '30 days');
+  INSERT INTO public.document_processing_jobs (
+    id, deck_id, user_id, operation, status, source_content_revision, deadline_at,
+    created_at, publish_claim_token, requested_deck_updates
+  ) VALUES (
+    v_job, v_deck, v_user, 'office_publish', 'publishing', gen_random_uuid(), now() + interval '1 hour',
+    now() - interval '1 hour', v_publish_token, '{"allow_download":true}'
+  );
+
+  UPDATE public.profiles SET tier = 'FREE' WHERE id = v_user;
+  IF NOT (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'A grant with uninterrupted access should preserve the owner setting';
+  END IF;
+  UPDATE public.premium_access_grants SET expires_at = now() - interval '1 day' WHERE id = v_grant;
+  IF public.get_deck_payload(v_handle, 'interruption', null)->>'allow_download' IS DISTINCT FROM 'false'
+    OR public.get_data_room_payload(v_handle, 'interruption-room', null)->0->>'allow_download' IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'Sharing still permits downloads during an entitlement gap';
+  END IF;
+
+  v_regrant := (public.admin_set_premium_access(v_user, v_grant, 'PRO', null) #>> '{grant,id}')::uuid;
+  IF (SELECT allow_download FROM public.decks WHERE id = v_deck)
+    OR public.get_deck_payload(v_handle, 'interruption', null)->>'allow_download' IS DISTINCT FROM 'false'
+    OR public.get_data_room_payload(v_handle, 'interruption-room', null)->0->>'allow_download' IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'Regranting restored the previous owner setting';
+  END IF;
+  PERFORM public.purge_expired_deck_download_events();
+  IF NOT EXISTS (SELECT FROM public.deck_download_events WHERE id = v_legacy_event) THEN
+    RAISE EXCEPTION 'Replacing the conversion grant deleted pre-conversion history';
+  END IF;
+
+  PERFORM public.publish_document_processing_job(
+    v_job, v_publish_token, v_user || '/published.pdf', v_user || '/thumbnail.webp', 100, 1
+  );
+  IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'A queued replacement revived downloads after the entitlement gap';
+  END IF;
+
+  UPDATE public.decks SET allow_download = true WHERE id = v_deck;
+  IF public.get_deck_payload(v_handle, 'interruption', null)->>'allow_download' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'The owner could not enable downloads again';
+  END IF;
+  PERFORM public.admin_set_premium_access(v_user, v_regrant, null, null);
+  UPDATE public.profiles SET tier = 'PRO' WHERE id = v_user;
+  IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'Revocation and later paid restoration revived downloads';
+  END IF;
+
+  v_regrant := (public.admin_set_premium_access(v_user, null, 'RAISE', null) #>> '{grant,id}')::uuid;
+  UPDATE public.decks SET allow_download = true WHERE id = v_deck;
+  UPDATE public.profiles SET tier = 'FREE' WHERE id = v_user;
+  UPDATE public.premium_access_grants SET granted_at = now() - interval '2 days',
+    expires_at = now() - interval '1 day' WHERE id = v_regrant;
+  UPDATE public.profiles SET tier = 'PRO' WHERE id = v_user;
+  IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'Restoring a paid plan after passive expiry revived downloads';
+  END IF;
+END;
+$$;
+
 ROLLBACK;

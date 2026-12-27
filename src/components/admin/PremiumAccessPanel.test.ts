@@ -55,3 +55,22 @@ it("confirms a complimentary upgrade and revokes its exact grant without changin
     account: upgraded, tier: null, expiresAt: null,
   }), expect.anything());
 });
+
+it("keeps the exact stored expiry when replacing only the tier", async () => {
+  const expires_at = "2099-11-01T06:30:42.321Z";
+  const account: PremiumAccessAccount = {
+    id: "test-owner", email: "owner@example.invalid", name: null, base_tier: "FREE",
+    effective_tier: "PRO", paid_tier: null, deletion_pending: false,
+    grant: { id: "grant-1", tier: "PRO", expires_at, active: true },
+  };
+  mocks.findPremiumAccessAccount.mockResolvedValue(account);
+  mocks.setPremiumAccess.mockResolvedValue(account);
+  render(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(PremiumAccessPanel)));
+  fireEvent.change(screen.getByLabelText("Email address or user ID"), { target: { value: account.email } });
+  fireEvent.click(screen.getByRole("button", { name: "Find account" }));
+  fireEvent.change(await screen.findByLabelText("Tier"), { target: { value: "RAISE" } });
+  fireEvent.click(screen.getByRole("button", { name: "Replace grant" }));
+  fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Save grant" }));
+  expect(await screen.findByText("Complimentary access saved.")).toBeTruthy();
+  expect(mocks.setPremiumAccess).toHaveBeenLastCalledWith({ account, tier: "RAISE", expiresAt: expires_at }, expect.anything());
+});

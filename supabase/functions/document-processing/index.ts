@@ -119,7 +119,7 @@ async function prepareOfficeUpload(admin: ReturnType<typeof adminClient>, userId
       p_require_password: booleanValue(body, "requirePassword"),
       p_view_password: typeof body.viewPassword === "string" ? body.viewPassword : null,
       p_expires_at: typeof body.expiresAt === "string" ? body.expiresAt : null,
-      p_allow_download: booleanValue(body, "allowDownload"),
+      p_allow_download: typeof body.allowDownload === "boolean" ? body.allowDownload : null,
       p_watermark_enabled: watermarkEnabled,
       p_watermark_text: watermarkText,
     }

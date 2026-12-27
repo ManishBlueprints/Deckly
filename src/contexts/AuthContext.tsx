@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as Sentry from "@sentry/react";
 import { Session } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
@@ -120,6 +120,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     : storedProfile, [storedProfile]);
   const userId = session?.user.id;
   const grantExpiry = storedProfile?.premium_access?.expires_at;
+  const lastExpiryCheck = useRef<string | null>(null);
   const { data: branding, isLoading: brandingLoading, isError: brandingError } =
     useBranding(session?.user?.id);
 
@@ -127,6 +128,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (!userId || !grantExpiry) return;
     const expiresAt = Date.parse(grantExpiry);
     if (!Number.isFinite(expiresAt)) return;
+    const checkKey = `${userId}:${grantExpiry}`;
+    if (lastExpiryCheck.current === checkKey) return;
     const queryKey = ["profile", userId];
     let timer: ReturnType<typeof setTimeout>;
     function scheduleExpiry() {
@@ -135,11 +138,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         timer = setTimeout(scheduleExpiry, Math.min(remaining, 2_147_483_647));
         return;
       }
-      queryClient.setQueryData<UserProfile | null>(queryKey, (current) =>
-        current && current.premium_access?.expires_at === grantExpiry
-          ? { ...current, premium_access: null }
-          : current,
-      );
+      // Keep the server's answer and let normal polling handle clock skew.
+      lastExpiryCheck.current = checkKey;
       void queryClient.invalidateQueries({ queryKey });
       void queryClient.invalidateQueries({ queryKey: ["my-entitlements"] });
     }
