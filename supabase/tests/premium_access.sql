@@ -364,6 +364,43 @@ BEGIN
   IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
     RAISE EXCEPTION 'Publishing a legacy null download setting did not default safely to off';
   END IF;
+
+  -- The owner re-enabled the live file after access was restored. An older
+  -- replacement that expressly requested Off must still publish with Off.
+  UPDATE public.decks SET allow_download = true WHERE id = v_deck;
+  v_job := gen_random_uuid();
+  INSERT INTO public.document_processing_jobs (
+    id, deck_id, user_id, operation, status, source_content_revision, deadline_at,
+    created_at, publish_claim_token, requested_deck_updates
+  ) VALUES (
+    v_job, v_deck, v_user, 'office_publish', 'publishing', gen_random_uuid(), now() + interval '1 hour',
+    now() - interval '1 hour', v_publish_token, '{"title":"Explicit off","allow_download":false}'
+  );
+  PERFORM public.publish_document_processing_job(
+    v_job, v_publish_token, v_user || '/explicit-off.pdf', v_user || '/explicit-off.webp', 100, 1
+  );
+  IF (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'A lapse caused publication to discard an explicit Off';
+  END IF;
+
+  UPDATE public.decks SET allow_download = true WHERE id = v_deck;
+  UPDATE public.document_processing_settings SET submissions_enabled = true, daily_credit_cap = 100000 WHERE singleton;
+  SELECT job_id INTO v_job FROM public.prepare_office_processing_replacement_v2(
+    v_user, v_deck, 'untouched.docx', 'docx', 100, 'Untouched setting', null,
+    false, false, null, null, null, false, null
+  );
+  IF EXISTS (SELECT FROM public.document_processing_jobs
+      WHERE id = v_job AND requested_deck_updates ? 'allow_download') THEN
+    RAISE EXCEPTION 'An untouched setting was recorded as an explicit choice';
+  END IF;
+  UPDATE public.document_processing_jobs SET status = 'publishing', publish_claim_token = v_publish_token
+  WHERE id = v_job;
+  PERFORM public.publish_document_processing_job(
+    v_job, v_publish_token, v_user || '/untouched.pdf', v_user || '/untouched.webp', 100, 1
+  );
+  IF NOT (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
+    RAISE EXCEPTION 'An untouched replacement disabled uninterrupted download access';
+  END IF;
 END;
 $$;
 

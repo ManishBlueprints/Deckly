@@ -178,9 +178,9 @@ describe("useManageDeckWorkflow upload contracts", () => {
   });
 
   it.each([
-    { touched: false, expected: false },
+    { touched: false, expected: undefined },
     { touched: true, expected: true },
-  ])("sends an explicit safe download choice for Office replacement (touched: $touched)", async ({ touched, expected }) => {
+  ])("distinguishes untouched and explicitly enabled Office replacements (touched: $touched)", async ({ touched, expected }) => {
     const existingDeck = { id: "deck-1", user_id: "user-1", title: "Deck", slug: "deck", allow_download: true };
     spies.getDeckById.mockResolvedValue(existingDeck);
     spies.prepareOfficeUpload.mockResolvedValue({ jobId: "job-1", deckId: "deck-1", uploadUrl: "https://upload.example" });

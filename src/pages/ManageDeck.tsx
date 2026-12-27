@@ -292,8 +292,7 @@ function ManageDeck() {
               analyticsContext={{ source_surface: "document_editor", workspace_id: userProfile?.id, plan: userProfile?.tier, deck_id: existingDeck?.id, file_type: fileType, is_edit: Boolean(editId) }}
               requireEmail={requireEmail}
               requirePassword={requirePassword}
-              allowDownload={editId && file && fileType !== "pdf" && conversionMode === "interactive" && !downloadSettingTouched
-                ? false : allowDownload}
+              allowDownload={allowDownload}
               accessUpgradeTier={accessControls.upgradeTier}
               canUseAccessControls={accessControls.access.state === "available"}
               downloadUpgradeTier={downloadControls.upgradeTier}

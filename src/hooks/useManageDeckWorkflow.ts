@@ -260,7 +260,7 @@ export function useManageDeckWorkflow({
             requirePassword,
             viewPassword: finalViewPassword,
             expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-            allowDownload: !editId || downloadSettingTouched ? allowDownload : false,
+            allowDownload: !editId || downloadSettingTouched ? allowDownload : undefined,
             watermarkEnabled,
             watermarkText: watermarkEnabled ? normalizedWatermarkText : null,
           });
