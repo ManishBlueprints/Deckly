@@ -1,4 +1,4 @@
-import { DeckLink } from "../types";
+import type { Deck, DeckLink } from "../types";
 import { getDeckLinkShareUrl } from "../utils/url.ts";
 import { normalizeSlug } from "../utils/slug.ts";
 import { supabase } from "./supabase.ts";
@@ -15,12 +15,20 @@ type DeckOwnerMeta = {
 
 type DeckLinkRow = Omit<DeckLink, "share_url">;
 
+export type DeckLinkLocation = Pick<DeckOwnerMeta, "slug" | "workspaceSlug">;
+
+type ListDeckLinksOptions = {
+  location?: DeckLinkLocation;
+  signal?: AbortSignal;
+};
+
 type CreateDeckLinkInput = {
   linkName?: string;
   linkAlias?: string;
 };
 
 const DECK_LINK_CREATE_CONFLICT_RETRIES = 3;
+const DECK_LINK_LIST_TIMEOUT_MS = 8_000;
 
 function isUniqueConstraintError(error: unknown): error is { code: string } {
   return (
@@ -32,22 +40,35 @@ function isUniqueConstraintError(error: unknown): error is { code: string } {
   );
 }
 
-async function getDeckOwnerMeta(
+async function getOwnedDeck(
   deckId: string,
   providedUserId?: string,
-): Promise<DeckOwnerMeta> {
+  signal?: AbortSignal,
+): Promise<Pick<Deck, "id" | "slug" | "user_id">> {
   const userId = await getRequiredDeckUserId(providedUserId);
+  signal?.throwIfAborted();
 
-  const { data: deck, error: deckError } = await supabase
+  const deckQuery = supabase
     .from("decks")
     .select("id, slug, user_id")
     .eq("id", deckId)
-    .eq("user_id", userId)
-    .single();
+    .eq("user_id", userId);
+  if (signal) deckQuery.abortSignal(signal);
+  const { data: deck, error: deckError } = await deckQuery.single();
 
   if (deckError) throw deckError;
+  signal?.throwIfAborted();
+  return deck;
+}
 
-  const profile = await userService.getProfile(userId);
+async function getDeckOwnerMeta(
+  deckId: string,
+  providedUserId?: string,
+  signal?: AbortSignal,
+): Promise<DeckOwnerMeta> {
+  const deck = await getOwnedDeck(deckId, providedUserId, signal);
+
+  const profile = await userService.getProfile(deck.user_id);
   if (!profile?.handle) {
     throw new Error("A workspace slug is required before generating deck link URLs.");
   }
@@ -74,20 +95,54 @@ function hydrateDeckLinks(
 }
 
 export const deckLinkService = {
-  async listDeckLinks(deckId: string, providedUserId?: string): Promise<DeckLink[]> {
-    return withRetry(async () => {
-      const ownerMeta = await getDeckOwnerMeta(deckId, providedUserId);
+  async listDeckLinks(
+    deckId: string,
+    providedUserId?: string,
+    { location, signal: callerSignal }: ListDeckLinksOptions = {},
+  ): Promise<DeckLink[]> {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const cancel = () => controller.abort(callerSignal?.reason);
+    if (callerSignal?.aborted) cancel();
+    else callerSignal?.addEventListener("abort", cancel, { once: true });
+    const timer = setTimeout(() => {
+      controller.abort(new Error("Loading sharing links timed out."));
+    }, DECK_LINK_LIST_TIMEOUT_MS);
+    let onAbort: () => void = () => {};
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    });
+
+    const load = async () => {
+      signal.throwIfAborted();
+      // The active session and database RLS still authorize the read.
+      const ownerMeta = location
+        ? { ...location, deckId, userId: await getRequiredDeckUserId(providedUserId) }
+        : await getDeckOwnerMeta(deckId, providedUserId, signal);
+      signal.throwIfAborted();
 
       const { data, error } = await supabase
         .from("deck_links")
         .select("id, deck_id, link_name, link_alias, public_token, is_enabled, is_primary, created_at, updated_at")
         .eq("deck_id", ownerMeta.deckId)
-        .order("created_at", { ascending: true });
+        .order("created_at", { ascending: true })
+        .abortSignal(signal);
 
       if (error) throw error;
 
       return hydrateDeckLinks((data ?? []) as DeckLinkRow[], ownerMeta);
-    });
+    };
+
+    try {
+      // Bound the whole operation, including session lookup.
+      return await Promise.race([load(), aborted]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      callerSignal?.removeEventListener("abort", cancel);
+    }
   },
 
   async createDeckLink(
@@ -99,7 +154,7 @@ export const deckLinkService = {
 
     const prepareInsert = async () => {
       const ownerMeta = await getDeckOwnerMeta(deckId, providedUserId);
-      const existingLinks = await this.listDeckLinks(deckId, ownerMeta.userId);
+      const existingLinks = await this.listDeckLinks(deckId, ownerMeta.userId, { location: ownerMeta });
       const existingAliases = new Set(
         existingLinks
           .map((link) => link.link_alias)
@@ -244,13 +299,13 @@ export const deckLinkService = {
     providedUserId?: string,
   ): Promise<void> {
     return withRetry(async () => {
-      const ownerMeta = await getDeckOwnerMeta(deckId, providedUserId);
+      const deck = await getOwnedDeck(deckId, providedUserId);
 
       const { error } = await supabase
         .from("deck_links")
         .delete()
         .eq("id", linkId)
-        .eq("deck_id", ownerMeta.deckId);
+        .eq("deck_id", deck.id);
 
       if (error) throw error;
     });

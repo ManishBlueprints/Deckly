@@ -2,8 +2,6 @@ import { useNavigate } from "react-router-dom";
 import { Calendar, Clock3, ExternalLink, FileText, Lock, Users, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DataRoom } from "../../types";
-import { useQueryClient } from "@tanstack/react-query";
-import { dataRoomService } from "../../services/dataRoomService";
 
 interface DataRoomCardProps {
   room: DataRoom;
@@ -21,21 +19,12 @@ export function DataRoomCard({
   matchedTagNames = [],
 }: DataRoomCardProps) {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const isExpired = room.expires_at ? new Date(room.expires_at) < new Date() : false;
 
   const handleMouseEnter = () => {
     if (isExpired) return;
 
-    // 1. Preload Component Chunk
     import("../../pages/DataRoomDetail").catch(() => {});
-
-    // The list already owns batch metadata; only preload detail documents.
-    queryClient.prefetchQuery({
-      queryKey: ["data-room-documents", room.id],
-      queryFn: () => dataRoomService.getDocuments(room.id),
-      staleTime: 30000,
-    });
   };
 
   return (
