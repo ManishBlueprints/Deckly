@@ -10,8 +10,10 @@ type TableChain = {
   select: ReturnType<typeof vi.fn>;
   insert: ReturnType<typeof vi.fn>;
   update: ReturnType<typeof vi.fn>;
+  delete: ReturnType<typeof vi.fn>;
   eq: ReturnType<typeof vi.fn>;
   order: ReturnType<typeof vi.fn>;
+  abortSignal: ReturnType<typeof vi.fn>;
   single: ReturnType<typeof vi.fn>;
   then: PromiseLike<MockResponse>["then"];
 };
@@ -45,8 +47,13 @@ const mocks = vi.hoisted(() => {
         mode = "update";
         return chain;
       }),
+      delete: vi.fn(() => {
+        mode = "delete";
+        return chain;
+      }),
       eq: vi.fn(() => chain),
       order: vi.fn(() => chain),
+      abortSignal: vi.fn(() => chain),
       single: vi.fn(async () => consumeResponse(`${table}.${mode}.single`)),
       then: ((resolve, reject) =>
         Promise.resolve(consumeResponse(`${table}.${mode}`)).then(resolve, reject)) as TableChain["then"],
@@ -85,6 +92,8 @@ vi.mock("../utils/resilience", () => ({
 }));
 
 import { deckLinkService } from "./deckLinkService";
+import { getRequiredDeckUserId } from "./deckService.shared";
+import { userService } from "./userService";
 
 describe("deckLinkService", () => {
   beforeEach(() => {
@@ -128,6 +137,36 @@ describe("deckLinkService", () => {
     );
   });
 
+  it("uses the current joined slug without a separate metadata request", async () => {
+    mocks.queueResponse("deck_links.select", {
+      data: [{ id: "link-1", deck_id: "deck-1", link_alias: null, deck: { slug: "renamed-round" } }],
+      error: null,
+    });
+
+    const links = await deckLinkService.listDeckLinks("deck-1", "user-1", {
+      location: { slug: "seed-round", workspaceSlug: "founder" },
+    });
+
+    expect(links[0].share_url).toBe("http://localhost:5173/founder/renamed-round");
+    expect(getRequiredDeckUserId).toHaveBeenCalledWith("user-1");
+    expect(mocks.mockSupabase.from).toHaveBeenCalledExactlyOnceWith("deck_links");
+  });
+
+  it("times out even when session lookup never returns", async () => {
+    vi.useFakeTimers();
+    vi.mocked(getRequiredDeckUserId).mockImplementationOnce(() => new Promise(() => {}));
+    try {
+      const failure = expect(deckLinkService.listDeckLinks("deck-1", "user-1", {
+        location: { slug: "seed-round", workspaceSlug: "founder" },
+      })).rejects.toThrow("Loading sharing links timed out.");
+      await vi.advanceTimersByTimeAsync(8_000);
+      await failure;
+      expect(mocks.mockSupabase.from).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("creates a new disabled link with saved name and alias metadata", async () => {
     mocks.queueResponse("decks.select.single", [
       {
@@ -164,7 +203,7 @@ describe("deckLinkService", () => {
       "user-1",
     );
 
-    const insertCall = vi.mocked(mocks.mockSupabase.from).mock.results[3]?.value.insert;
+    const insertCall = vi.mocked(mocks.mockSupabase.from).mock.results[2]?.value.insert;
     expect(insertCall).toHaveBeenCalledWith({
       deck_id: "deck-1",
       link_name: "Investor Follow-up",
@@ -176,6 +215,20 @@ describe("deckLinkService", () => {
     expect(link.is_primary).toBe(true);
     expect(link.link_name).toBe("Investor Follow-up");
     expect(link.link_alias).toBe("investor-follow-up");
+    expect(userService.getProfile).toHaveBeenCalledExactlyOnceWith("user-1");
+    expect(mocks.mockSupabase.from.mock.calls.map(([table]) => table)).toEqual(["decks", "deck_links", "deck_links"]);
+  });
+
+  it("checks ownership on delete without reading the workspace profile", async () => {
+    mocks.queueResponse("decks.select.single", { data: { id: "deck-1", slug: "seed-round", user_id: "user-1" } });
+    mocks.queueResponse("deck_links.delete", { error: null });
+
+    await expect(deckLinkService.deleteDeckLink("deck-1", "link-1", "user-1")).resolves.toBeUndefined();
+    expect(getRequiredDeckUserId).toHaveBeenCalledExactlyOnceWith("user-1");
+    const [ownerQuery, deleteQuery] = mocks.mockSupabase.from.mock.results.map(({ value }) => value);
+    expect(ownerQuery.eq).toHaveBeenCalledWith("user_id", "user-1");
+    expect(deleteQuery.eq).toHaveBeenCalledWith("deck_id", "deck-1");
+    expect(userService.getProfile).not.toHaveBeenCalled();
   });
 
   it("rejects an explicit alias that normalizes to empty", async () => {
@@ -202,7 +255,7 @@ describe("deckLinkService", () => {
       ),
     ).rejects.toThrow("Link alias must contain at least one letter or number.");
 
-    const deckLinksChain = vi.mocked(mocks.mockSupabase.from).mock.results[2]?.value;
+    const deckLinksChain = vi.mocked(mocks.mockSupabase.from).mock.results[1]?.value;
     expect(deckLinksChain?.insert).not.toHaveBeenCalled();
   });
 
@@ -226,6 +279,7 @@ describe("deckLinkService", () => {
           deck_id: "deck-1",
           link_name: "Default Link",
           link_alias: null,
+          deck: { slug: "seed-round" },
           public_token: "0123456789abcdef0123456789abcdef",
           is_enabled: true,
           is_primary: true,
@@ -253,7 +307,7 @@ describe("deckLinkService", () => {
 
     const link = await deckLinkService.createDeckLink("deck-1", {}, "user-1");
 
-    const insertCall = vi.mocked(mocks.mockSupabase.from).mock.results[3]?.value.insert;
+    const insertCall = vi.mocked(mocks.mockSupabase.from).mock.results[2]?.value.insert;
     expect(insertCall).toHaveBeenCalledWith(
       expect.objectContaining({
         deck_id: "deck-1",
@@ -285,6 +339,7 @@ describe("deckLinkService", () => {
             deck_id: "deck-1",
             link_name: "Default Link",
             link_alias: null,
+            deck: { slug: "seed-round" },
             public_token: "0123456789abcdef0123456789abcdef",
             is_enabled: true,
             is_primary: true,
@@ -319,8 +374,8 @@ describe("deckLinkService", () => {
 
     const link = await deckLinkService.createDeckLink("deck-1", {}, "user-1");
 
-    const firstInsertCall = vi.mocked(mocks.mockSupabase.from).mock.results[3]?.value.insert;
-    const secondInsertCall = vi.mocked(mocks.mockSupabase.from).mock.results[7]?.value.insert;
+    const firstInsertCall = vi.mocked(mocks.mockSupabase.from).mock.results[2]?.value.insert;
+    const secondInsertCall = vi.mocked(mocks.mockSupabase.from).mock.results[5]?.value.insert;
 
     expect(firstInsertCall).toHaveBeenCalledWith(
       expect.objectContaining({

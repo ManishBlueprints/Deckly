@@ -105,10 +105,18 @@ function DeckLinksPanel({
   const userCanManageLinks = Boolean(workspaceSlug);
 
   const {
-    data: links = [],
+    data: cachedLinks,
     isLoading,
+    isFetching,
+    fetchStatus,
     error,
-  } = useDeckLinks(deck.id, deck.user_id, { enabled: isOpen });
+    refetch,
+  } = useDeckLinks(deck.id, deck.user_id, {
+    enabled: isOpen,
+    location: workspaceSlug ? { slug: deck.slug, workspaceSlug } : undefined,
+  });
+  const links = React.useMemo(() => cachedLinks ?? [], [cachedLinks]);
+  const offline = fetchStatus === "paused";
   const createMutation = useCreateDeckLink(deck.id, deck.user_id);
   const enableMutation = useEnableDeckLink(deck.id, deck.user_id);
   const disableMutation = useDisableDeckLink(deck.id, deck.user_id);
@@ -279,14 +287,23 @@ function DeckLinksPanel({
         )}
 
         <div className="max-h-[420px] overflow-y-auto custom-scrollbar">
-          {error ? (
-            <div className="rounded-lg border border-ui-destructive/20 bg-ui-destructive/10 px-4 py-4 text-sm text-ui-destructive">
-              {error instanceof Error
-                ? error.message
-                : "Failed to load deck links."}
+          {(error || offline) && (
+            <div role="status" className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ui-destructive/20 bg-ui-destructive/10 p-3 text-sm text-ui-destructive">
+              <span>
+                {offline
+                  ? "You’re offline. Reconnect to load sharing links."
+                  : error instanceof Error ? error.message : "Failed to load sharing links."}
+                {cachedLinks?.length ? " Showing the last loaded links." : null}
+              </span>
+              <Button type="button" size="sm" variant="outline" disabled={isFetching}
+                onClick={() => void refetch()}>
+                {isFetching ? "Retrying…" : "Retry"}
+              </Button>
             </div>
-          ) : isLoading ? (
-            <div className="space-y-3">
+          )}
+          {isLoading ? (
+            <div role="status" className="space-y-3">
+              <p className="text-sm text-ui-muted">Loading sharing links…</p>
               {Array.from({ length: 2 }).map((_, index) => (
                 <div
                   key={index}
@@ -294,7 +311,7 @@ function DeckLinksPanel({
                 />
               ))}
             </div>
-          ) : links.length === 0 ? (
+          ) : (error || offline) && cachedLinks === undefined ? null : links.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-lg border border-ui-border bg-ui-subtle px-5 py-8 text-center">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-ui-primary/20 bg-ui-primary/10 text-ui-primary">
                 <Link2 size={18} />
@@ -749,7 +766,9 @@ export function DecksTable({
     setCopyingPrimaryDeckId(deck.id);
 
     try {
-      const links = await deckLinkService.listDeckLinks(deck.id, deck.user_id);
+      const links = await deckLinkService.listDeckLinks(deck.id, deck.user_id, {
+        location: { slug: deck.slug, workspaceSlug },
+      });
       const primaryLink = links.find(
         (link) => link.is_primary && link.is_enabled,
       );

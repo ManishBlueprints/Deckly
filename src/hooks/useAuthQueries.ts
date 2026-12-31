@@ -26,14 +26,19 @@ function withTimeout<T>(
 }
 
 export function useProfile(userId: string | undefined) {
+  const queryKey = ["profile", userId] as const;
   return useQuery({
-    queryKey: ["profile", userId],
-    queryFn: () =>
-      timeStartupStage("workspace.profile", () =>
-        withTimeout(userService.getProfile(userId!), 10000, "Profile load"),
-      ),
+    queryKey,
+    queryFn: ({ client }) => {
+      const load = () => withTimeout(userService.getProfile(userId!), 10000, "Profile load");
+      return client.getQueryState(queryKey)?.dataUpdatedAt
+        ? load()
+        : timeStartupStage("workspace.profile", load);
+    },
     enabled: !!userId,
     staleTime: 1000 * 60 * 10, // 10 minutes
+    refetchOnWindowFocus: "always",
+    refetchInterval: 60_000,
     retry: false,
   });
 }

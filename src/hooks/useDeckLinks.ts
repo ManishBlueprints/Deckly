@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deckLinkService } from "../services/deckLinkService";
+import { deckLinkService, type DeckLinkLocation } from "../services/deckLinkService";
 import { deckQueryKeys } from "./useDecks";
 import { productAnalytics } from "../services/productAnalytics";
+import type { DeckLink, DeckWithAnalytics } from "../types";
 
 type CreateDeckLinkInput = {
   linkName?: string;
@@ -38,6 +39,7 @@ async function invalidateDeckLinkRelatedQueries(
 }
 
 async function captureDeckLinkCountEvent(
+  queryClient: ReturnType<typeof useQueryClient>,
   event: "deck_link_created" | "deck_link_deleted",
   deckId: string,
   userId: string | undefined,
@@ -45,13 +47,21 @@ async function captureDeckLinkCountEvent(
   extra: { is_primary: boolean; event_id: string } | { event_id: string },
 ) {
   try {
-    const links = await deckLinkService.listDeckLinks(deckId, userId);
+    const links = queryClient.getQueryState<DeckLink[]>(deckLinkQueryKeys.list(deckId, userId));
+    const decks = userId
+      ? queryClient.getQueryState<DeckWithAnalytics[]>(deckLinkQueryKeys.deckList(userId))
+      : undefined;
+    const linkCount = links?.status === "success" && !links.isInvalidated
+      ? links.data?.length
+      : decks?.status === "success" && !decks.isInvalidated
+        ? decks.data?.find((deck) => deck.id === deckId)?.total_link_count
+        : undefined;
     await productAnalytics.capture(event, {
       workspace_id: userId,
       source_surface: "content_library",
       deck_id: deckId,
       link_id: linkId,
-      link_count_after: links.length,
+      ...(linkCount !== undefined && { link_count_after: linkCount }),
       ...extra,
     });
   } catch (error) {
@@ -62,15 +72,19 @@ async function captureDeckLinkCountEvent(
 export function useDeckLinks(
   deckId?: string,
   userId?: string,
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; location?: DeckLinkLocation },
 ) {
   return useQuery({
     queryKey: deckId
       ? deckLinkQueryKeys.list(deckId, userId)
       : deckLinkQueryKeys.noDeck,
-    queryFn: () => deckLinkService.listDeckLinks(deckId!, userId),
+    queryFn: ({ signal }) => deckLinkService.listDeckLinks(deckId!, userId, {
+      location: options?.location,
+      signal,
+    }),
     enabled: !!deckId && (options?.enabled ?? true),
     staleTime: 30_000,
+    retry: false,
   });
 }
 
@@ -92,7 +106,7 @@ export function useCreateDeckLink(deckId?: string, userId?: string) {
     onSuccess: async (link) => {
       if (!deckId) return;
       await invalidateDeckLinkRelatedQueries(queryClient, deckId, userId);
-      await captureDeckLinkCountEvent("deck_link_created", deckId, userId, link.id, {
+      void captureDeckLinkCountEvent(queryClient, "deck_link_created", deckId, userId, link.id, {
         is_primary: link.is_primary,
         event_id: `link:${link.id}:created`,
       });
@@ -166,7 +180,7 @@ export function useDeleteDeckLink(deckId?: string, userId?: string) {
     onSuccess: async (_data, linkId) => {
       if (!deckId) return;
       await invalidateDeckLinkRelatedQueries(queryClient, deckId, userId);
-      await captureDeckLinkCountEvent("deck_link_deleted", deckId, userId, linkId, {
+      void captureDeckLinkCountEvent(queryClient, "deck_link_deleted", deckId, userId, linkId, {
         event_id: `link:${linkId}:deleted`,
       });
     },

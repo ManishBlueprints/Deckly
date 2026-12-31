@@ -13,8 +13,8 @@ const spies = vi.hoisted(() => ({
   completeUpload: vi.fn(),
   deleteSlideImages: vi.fn(),
   from: vi.fn(),
-  getProfile: vi.fn(),
   getSession: vi.fn(),
+  getDeckById: vi.fn(),
   invalidateQueries: vi.fn(),
   prepareOfficeUpload: vi.fn(),
   processPdfToImages: vi.fn(),
@@ -32,16 +32,12 @@ vi.mock("../services/supabase", () => ({
   },
 }));
 
-vi.mock("../services/userService", () => ({
-  userService: { getProfile: spies.getProfile },
-}));
-
 vi.mock("../services/dataRoomService", () => ({
   dataRoomService: { addDocuments: spies.addDocuments },
 }));
 
 vi.mock("../services/deckService", () => ({
-  deckService: { cleanupWatermarkedDeck: spies.cleanupWatermarkedDeck },
+  deckService: { cleanupWatermarkedDeck: spies.cleanupWatermarkedDeck, getDeckById: spies.getDeckById },
 }));
 
 vi.mock("../services/deckStorageService", () => ({
@@ -87,7 +83,6 @@ function renderWorkflow(editId: string | null = null) {
     progress: setter(),
     progressPercent: setter(),
     title: setter(),
-    userProfile: setter(),
   };
 
   return {
@@ -111,7 +106,6 @@ function renderWorkflow(editId: string | null = null) {
         setProgress: setters.progress,
         setProgressPercent: setters.progressPercent,
         setError: setters.error,
-        setUserProfile: setters.userProfile,
       }),
     ),
     setters,
@@ -145,7 +139,6 @@ describe("useManageDeckWorkflow upload contracts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     spies.getSession.mockResolvedValue({ data: { session: { user: { id: "user-1" } } } });
-    spies.getProfile.mockResolvedValue(null);
     spies.completeUpload.mockResolvedValue({ id: "job-1" });
     spies.deleteSlideImages.mockResolvedValue(undefined);
   });
@@ -182,6 +175,25 @@ describe("useManageDeckWorkflow upload contracts", () => {
     expect(spies.uploadPreparedOfficeSource).toHaveBeenCalledWith("https://upload.example", file);
     expect(spies.completeUpload).toHaveBeenCalledWith("job-1");
     expect(navigate).toHaveBeenCalledWith("/content");
+  });
+
+  it.each([
+    { touched: false, expected: undefined },
+    { touched: true, expected: true },
+  ])("distinguishes untouched and explicitly enabled Office replacements (touched: $touched)", async ({ touched, expected }) => {
+    const existingDeck = { id: "deck-1", user_id: "user-1", title: "Deck", slug: "deck", allow_download: true };
+    spies.getDeckById.mockResolvedValue(existingDeck);
+    spies.prepareOfficeUpload.mockResolvedValue({ jobId: "job-1", deckId: "deck-1", uploadUrl: "https://upload.example" });
+    const { result } = renderWorkflow("deck-1");
+    const file = new File(["presentation"], "deck.pptx");
+    await act(async () => {
+      await result.current.submitDeck(submitParams({
+        existingDeck, file, fileType: "pptx", allowDownload: true, downloadSettingTouched: touched,
+      }));
+    });
+    expect(spies.prepareOfficeUpload).toHaveBeenCalledWith(expect.objectContaining({
+      replacementDeckId: "deck-1", allowDownload: expected,
+    }));
   });
 
   it("uploads a raw PowerPoint directly without queuing document conversion", async () => {

@@ -348,6 +348,11 @@ export interface UserProfile {
   handle: string | null;
   avatar_url: string | null;
   tier: "FREE" | "PRO" | "PRO_PLUS" | "RAISE";
+  premium_access?: {
+    tier: Exclude<UserProfile["tier"], "FREE">;
+    effective_tier: UserProfile["tier"];
+    expires_at: string | null;
+  } | null;
   onboarding_profile?: OnboardingProfile | null;
   tutorial_state?: TutorialState | null;
   updated_at: string | null;
