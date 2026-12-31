@@ -105,7 +105,10 @@ async function prepareOfficeUpload(admin: ReturnType<typeof adminClient>, userId
       .in("status", ACTIVE_DOCUMENT_PROCESSING_STATUSES)
     : { data: [], error: null };
   if (activeProviderJobs.error) throw activeProviderJobs.error;
-  const rpcName = replacementDeckId ? "prepare_office_processing_replacement" : "prepare_office_processing_draft";
+  const keepDownloadSetting = !!replacementDeckId && typeof body.allowDownload !== "boolean";
+  const rpcName = keepDownloadSetting
+    ? "prepare_office_processing_replacement_v2"
+    : replacementDeckId ? "prepare_office_processing_replacement" : "prepare_office_processing_draft";
   const rpcArgs = replacementDeckId
     ? {
       p_user_id: userId,
@@ -119,7 +122,7 @@ async function prepareOfficeUpload(admin: ReturnType<typeof adminClient>, userId
       p_require_password: booleanValue(body, "requirePassword"),
       p_view_password: typeof body.viewPassword === "string" ? body.viewPassword : null,
       p_expires_at: typeof body.expiresAt === "string" ? body.expiresAt : null,
-      p_allow_download: booleanValue(body, "allowDownload"),
+      p_allow_download: keepDownloadSetting ? null : booleanValue(body, "allowDownload"),
       p_watermark_enabled: watermarkEnabled,
       p_watermark_text: watermarkText,
     }
@@ -142,7 +145,15 @@ async function prepareOfficeUpload(admin: ReturnType<typeof adminClient>, userId
   if (!replacementDeckId && (!(rpcArgs as { p_title: string | null }).p_title || !(rpcArgs as { p_slug: string | null }).p_slug)) {
     throw new Error("A title and slug are required.");
   }
-  const { data, error } = await admin.rpc(rpcName, rpcArgs);
+  let { data, error } = await admin.rpc(rpcName, rpcArgs);
+  // An older database cannot store an unchanged setting safely. Fall back
+  // only when the new RPC is missing; a failed write must not be retried here.
+  if (keepDownloadSetting && (error?.code === "PGRST202" || error?.code === "42883")) {
+    ({ data, error } = await admin.rpc("prepare_office_processing_replacement", {
+      ...rpcArgs,
+      p_allow_download: false,
+    }));
+  }
   if (error) throw error;
   const result = Array.isArray(data) ? data[0] : data;
   if (!result || typeof result.job_id !== "string" || typeof result.source_path !== "string") {

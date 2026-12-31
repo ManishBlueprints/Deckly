@@ -101,7 +101,13 @@ export default function EditDeck() {
             <div className="relative z-10">
               <DeckSettingsForm
                 deck={deck}
-                onUpdate={setDeck}
+                onUpdate={(updated) => {
+                  setDeck(updated);
+                  if (updated.slug !== deck.slug) {
+                    void queryClient.invalidateQueries({ queryKey: ["deck-links", deck.id] });
+                    void queryClient.invalidateQueries({ queryKey: ["decks", session?.user?.id] });
+                  }
+                }}
                 onDelete={async (id) => {
                   const { dbDeleted, assetsDeleted, deletionPending, cleanupError } = await deckService.deleteDeck(id, deck.file_url, deck.slug);
                   

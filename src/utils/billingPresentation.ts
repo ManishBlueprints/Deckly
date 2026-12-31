@@ -1,4 +1,13 @@
-import type { BillingInvoice } from "../services/subscriptionService";
+import type { BillingInvoice, Subscription } from "../services/subscriptionService";
+
+export function subscriptionHasPaidAccess(
+  subscription: Subscription | null | undefined,
+  now = Date.now(),
+): subscription is Subscription {
+  return !!subscription
+    && ["authenticated", "active", "pending", "paused"].includes(subscription.provider_status)
+    && (!subscription.current_period_end || Date.parse(subscription.current_period_end) > now);
+}
 
 export function planLabelForCode(code: string) {
   if (code.startsWith("SHARE_")) return "Share";

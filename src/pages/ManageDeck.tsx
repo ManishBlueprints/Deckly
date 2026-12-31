@@ -9,7 +9,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { normalizeSlug } from "../utils/slug";
 import { TIER_CONFIG } from "../constants/tiers";
 import { useTierFeatureAccess } from "../hooks/useTierEntitlements";
-import { Deck, UserProfile } from "../types";
+import { Deck } from "../types";
 import { TierUpsellModal } from "../components/dashboard/TierUpsellModal";
 import { upgradeSourceForFeature } from "../services/upgradeAttribution";
 import { WorkspaceShell } from "../components/layout/WorkspaceShell";
@@ -37,6 +37,7 @@ function ManageDeck() {
   const [requireEmail, setRequireEmail] = useState(false);
   const [requirePassword, setRequirePassword] = useState(false);
   const [allowDownload, setAllowDownload] = useState(false);
+  const [downloadSettingTouched, setDownloadSettingTouched] = useState(false);
   const [watermarkEnabled, setWatermarkEnabled] = useState(false);
   const [watermarkText, setWatermarkText] = useState("");
   const [viewPassword, setViewPassword] = useState("");
@@ -51,14 +52,17 @@ function ManageDeck() {
     "raw",
   );
   const [fileType, setFileType] = useState<string>("pdf");
-  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [showUpsell, setShowUpsell] = useState(false);
   const [upsellFeature, setUpsellFeature] = useState("");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { profile: authProfile } = useAuth();
+  const { profile: userProfile } = useAuth();
   const queryClient = useQueryClient();
+  const loadDownloadSetting = React.useCallback((value: React.SetStateAction<boolean>) => {
+    setDownloadSettingTouched(false);
+    setAllowDownload(value);
+  }, []);
   const accessControls = useTierFeatureAccess(userProfile?.tier, "access_controls", Boolean(userProfile));
   const downloadControls = useTierFeatureAccess(userProfile?.tier, "deck_downloads", Boolean(userProfile));
   const watermarkControls = useTierFeatureAccess(userProfile?.tier, "deck_watermarking", Boolean(userProfile));
@@ -77,7 +81,7 @@ function ManageDeck() {
     setDescription,
     setRequireEmail,
     setRequirePassword,
-    setAllowDownload,
+    setAllowDownload: loadDownloadSetting,
     setWatermarkEnabled,
     setWatermarkText,
     setFileType,
@@ -88,7 +92,6 @@ function ManageDeck() {
     setProgress,
     setProgressPercent,
     setError,
-    setUserProfile,
   });
 
   // Clear uploadError when profile becomes available
@@ -185,6 +188,7 @@ function ManageDeck() {
       requireEmail,
       requirePassword,
       allowDownload,
+      downloadSettingTouched,
       watermarkEnabled,
       watermarkText,
       viewPassword,
@@ -210,7 +214,7 @@ function ManageDeck() {
         ? { ...current, watermark_status: "pending" }
         : current);
       setProgress("Watermark queued");
-      queryClient.invalidateQueries({ queryKey: ["decks", authProfile?.id] });
+      queryClient.invalidateQueries({ queryKey: ["decks", userProfile?.id] });
     } catch (watermarkError) {
       console.error("Watermark retry failed:", watermarkError);
       setExistingDeck((current) => current
@@ -277,7 +281,7 @@ function ManageDeck() {
               description={description}
               isCheckingSlug={isCheckingSlug}
               isSlugAvailable={isSlugAvailable}
-              authHandle={authProfile?.handle}
+              authHandle={userProfile?.handle}
               userProfile={userProfile}
               onTitleChange={setTitle}
               onSlugChange={(value) => setSlug(normalizeSlug(value))}
@@ -301,7 +305,10 @@ function ManageDeck() {
               expiresAt={expiresAt}
               onRequireEmailChange={setRequireEmail}
               onRequirePasswordChange={setRequirePassword}
-              onAllowDownloadChange={setAllowDownload}
+              onAllowDownloadChange={(enabled) => {
+                setDownloadSettingTouched(true);
+                setAllowDownload(enabled);
+              }}
               onAccessUpsell={() => {
                 setUpsellFeature("Email capture, password protection and expiry");
                 setShowUpsell(true);
