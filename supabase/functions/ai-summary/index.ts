@@ -48,12 +48,8 @@ import {
 import { deriveGuestQuotaKey } from "../../../src/services/aiGuestUsageIdentity.ts";
 import { AI_SUMMARY_QUOTA_WINDOW_HOURS } from "../../../src/services/aiSummaryQuotaPolicy.ts";
 
-type ProfileRow = {
-  id: string;
-  tier: "FREE" | "PRO" | "PRO_PLUS" | "RAISE";
-};
-
 type TierLimitRow = {
+  tier: "FREE" | "PRO" | "PRO_PLUS" | "RAISE";
   ai_credits_per_day: number;
 };
 
@@ -409,31 +405,20 @@ const getSignedInActor = async (
   supabaseClient: SupabaseClient,
   userId: string,
 ): Promise<Extract<AiSummaryActor, { type: "signed_in" }>> => {
-  const { data, error } = await supabaseClient
-    .from("profiles")
-    .select("id, tier")
-    .eq("id", userId)
-    .maybeSingle();
-
+  const { data, error } = await supabaseClient.rpc("get_tier_limit_for_user", {
+    p_user_id: userId,
+  });
   if (error) throw error;
-  if (!data) throw new Error("Profile not found.");
-
-  const { data: tierLimit, error: tierLimitError } = await supabaseClient
-    .from("tier_limits")
-    .select("ai_credits_per_day")
-    .eq("tier", (data as ProfileRow).tier)
-    .single();
-
-  if (tierLimitError) throw tierLimitError;
-  if (!tierLimit || typeof (tierLimit as TierLimitRow).ai_credits_per_day !== "number") {
+  const tierLimit = (Array.isArray(data) ? data[0] : data) as TierLimitRow | null;
+  if (!tierLimit?.tier || typeof tierLimit.ai_credits_per_day !== "number") {
     throw new Error("Tier entitlement not found.");
   }
 
   return {
     type: "signed_in",
     user_id: userId,
-    tier: (data as ProfileRow).tier,
-    aiCreditsPerDay: (tierLimit as TierLimitRow).ai_credits_per_day,
+    tier: tierLimit.tier,
+    aiCreditsPerDay: tierLimit.ai_credits_per_day,
   };
 };
 

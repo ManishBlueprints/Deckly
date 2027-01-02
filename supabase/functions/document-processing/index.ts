@@ -11,6 +11,7 @@ import { ACTIVE_DOCUMENT_PROCESSING_STATUSES } from "../_shared/document-process
 import { mapWithConcurrency } from "../_shared/concurrency.ts";
 
 const OFFICE_FORMATS = new Set(["doc", "docx", "ppt", "pptx", "xls", "xlsx"]);
+const REPLACEMENT_UNAVAILABLE = "Office replacement is temporarily unavailable. Please try again shortly. Your download setting has not changed.";
 const TERMINAL_STATUSES = new Set(["failed", "cancelled", "timed_out"]);
 const CLIENT_ERROR_MESSAGES = new Set([
   "Processing job not found",
@@ -105,7 +106,10 @@ async function prepareOfficeUpload(admin: ReturnType<typeof adminClient>, userId
       .in("status", ACTIVE_DOCUMENT_PROCESSING_STATUSES)
     : { data: [], error: null };
   if (activeProviderJobs.error) throw activeProviderJobs.error;
-  const rpcName = replacementDeckId ? "prepare_office_processing_replacement" : "prepare_office_processing_draft";
+  const keepDownloadSetting = !!replacementDeckId && typeof body.allowDownload !== "boolean";
+  const rpcName = keepDownloadSetting
+    ? "prepare_office_processing_replacement_v2"
+    : replacementDeckId ? "prepare_office_processing_replacement" : "prepare_office_processing_draft";
   const rpcArgs = replacementDeckId
     ? {
       p_user_id: userId,
@@ -119,7 +123,7 @@ async function prepareOfficeUpload(admin: ReturnType<typeof adminClient>, userId
       p_require_password: booleanValue(body, "requirePassword"),
       p_view_password: typeof body.viewPassword === "string" ? body.viewPassword : null,
       p_expires_at: typeof body.expiresAt === "string" ? body.expiresAt : null,
-      p_allow_download: booleanValue(body, "allowDownload"),
+      p_allow_download: keepDownloadSetting ? null : booleanValue(body, "allowDownload"),
       p_watermark_enabled: watermarkEnabled,
       p_watermark_text: watermarkText,
     }
@@ -143,6 +147,10 @@ async function prepareOfficeUpload(admin: ReturnType<typeof adminClient>, userId
     throw new Error("A title and slug are required.");
   }
   const { data, error } = await admin.rpc(rpcName, rpcArgs);
+  // The legacy routine treats an omitted download choice as Off.
+  if (keepDownloadSetting && (error?.code === "PGRST202" || error?.code === "42883")) {
+    throw new Error(REPLACEMENT_UNAVAILABLE);
+  }
   if (error) throw error;
   const result = Array.isArray(data) ? data[0] : data;
   if (!result || typeof result.job_id !== "string" || typeof result.source_path !== "string") {
@@ -465,6 +473,7 @@ Deno.serve(async (req) => {
     const message = error instanceof Error ? error.message : "";
     console.error("Document processing request failed", error);
     if (message === "Unauthorized") return json({ error: message }, 401);
+    if (message === REPLACEMENT_UNAVAILABLE) return json({ error: message }, 503);
     if (isClientErrorMessage(message)) return json({ error: message }, 400);
     return json({ error: "Document processing is temporarily unavailable. Please try again." }, 500);
   }

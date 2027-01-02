@@ -13,7 +13,6 @@ import { NotesSidebar } from "../components/viewer/NotesSidebar";
 import { AiSummarySidebar } from "../components/viewer/AiSummarySidebar";
 import { TierUpsellModal } from "../components/dashboard/TierUpsellModal";
 import { deckService } from "../services/deckService";
-import { supabase } from "../services/supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { useAiSummaryPanel } from "../hooks/useAiSummaryPanel";
 import { Deck } from "../types";
@@ -27,11 +26,12 @@ function OwnerDeckPreview() {
   const { deckId } = useParams<{ deckId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { session, profile } = useAuth();
-  const [deck, setDeck] = useState<Deck | null>(null);
+  const ownerId = session?.user.id;
+  const [loadedDeck, setDeck] = useState<Deck | null>(null);
+  const deck = ownerId && loadedDeck?.user_id === ownerId ? loadedDeck : null;
   const [viewerEmail, setViewerEmail] = useState<string | undefined>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isOwner, setIsOwner] = useState(true);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
@@ -49,7 +49,7 @@ function OwnerDeckPreview() {
     const controller = new AbortController();
 
     async function loadDeck() {
-      if (!deckId) {
+      if (!deckId || !ownerId) {
         setDeck(null);
         setError(null);
         setLoading(false);
@@ -61,31 +61,9 @@ function OwnerDeckPreview() {
       setLoading(true);
 
       try {
-        const data = await deckService.getDeckById(deckId);
+        const data = await deckService.getDeckById(deckId, ownerId);
         if (controller.signal.aborted) return;
         setDeck(data);
-
-        const {
-          data: { session: currentSession },
-        } = await supabase.auth.getSession();
-        const userIsOwner = currentSession?.user?.id === data.user_id;
-        setIsOwner(userIsOwner);
-
-        if (userIsOwner) {
-          const fullDeck = await deckService.getDeckById(data.id);
-          if (controller.signal.aborted) return;
-          setDeck(fullDeck);
-        } else if (!data.require_email && !data.require_password) {
-          try {
-            const payload = await deckService.getDeckPayload(data.slug);
-            const resolvedPayload = payload.signed_url
-              ? { ...payload, file_url: payload.signed_url, expires_in: payload.expires_in }
-              : payload;
-            setDeck({ ...data, ...resolvedPayload });
-          } catch {
-            throw new Error("Failed to load document content.");
-          }
-        }
       } catch (err: unknown) {
         if (err instanceof DOMException && err.name === "AbortError") return;
         if (controller.signal.aborted) return;
@@ -97,7 +75,7 @@ function OwnerDeckPreview() {
 
     loadDeck();
     return () => controller.abort();
-  }, [deckId]);
+  }, [deckId, ownerId]);
 
   const { data: isSaved = false } = useIsDeckSaved(deck?.id, session?.user?.id);
   const saveToLibraryMutation = useSaveToLibraryMutation(session?.user?.id);
@@ -248,7 +226,7 @@ function OwnerDeckPreview() {
           >
             <StandaloneDocumentViewer
               deck={deck}
-              isOwner={isOwner}
+              isOwner
               viewerEmail={viewerEmail}
               exitTo="/content"
               exitLabel="Back to Content"
@@ -272,7 +250,7 @@ function OwnerDeckPreview() {
         onClose={aiSummary.close}
         onRequireAuth={() => setShowAuthModal(true)}
         title="AI Summary"
-        privacyLabel={isOwner ? "Owner view" : "Investor view"}
+        privacyLabel="Owner view"
         documentTitle={aiSummary.state.activeScope?.scope_label ?? deck?.title}
         summary={aiSummary.state.summary}
         isSummaryLoading={aiSummary.state.isSummaryLoading}

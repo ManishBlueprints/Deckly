@@ -77,7 +77,7 @@ export const documentProcessingService = {
     requirePassword: boolean;
     viewPassword: string | null;
     expiresAt: string | null;
-    allowDownload: boolean;
+    allowDownload?: boolean;
     watermarkEnabled: boolean;
     watermarkText: string | null;
   }) {

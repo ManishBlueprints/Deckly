@@ -111,7 +111,7 @@ Deno.serve(async (req: Request) => {
       fileType: string;
       allowed: boolean;
       watermarkEnabled: boolean;
-      watermarkStatus?: string;
+      watermarkRequired?: boolean;
       deckId: string;
       deckLinkId?: string;
       dataRoomId?: string;
@@ -124,7 +124,7 @@ Deno.serve(async (req: Request) => {
       file_type?: string;
       allow_download?: boolean;
       watermark_enabled?: boolean;
-      watermark_status?: string;
+      watermark_required?: boolean;
       deck_link_id?: string;
       data_room_id?: string;
       pages?: Array<{ image_url: string } | string>;
@@ -171,7 +171,7 @@ Deno.serve(async (req: Request) => {
               fileType: typeof payload.file_type === "string" ? payload.file_type : "pdf",
               allowed: payload.allow_download === true,
               watermarkEnabled: payload.watermark_enabled === true,
-              watermarkStatus: typeof payload.watermark_status === "string" ? payload.watermark_status : undefined,
+              watermarkRequired: payload.watermark_required,
               deckId: payload.id,
               dataRoomId: payload.data_room_id,
             };
@@ -228,7 +228,7 @@ Deno.serve(async (req: Request) => {
             fileType: typeof payload.file_type === "string" ? payload.file_type : "pdf",
             allowed: payload.allow_download === true,
             watermarkEnabled: payload.watermark_enabled === true,
-            watermarkStatus: typeof payload.watermark_status === "string" ? payload.watermark_status : undefined,
+            watermarkRequired: payload.watermark_required,
             deckId: payload.id,
             deckLinkId: payload.deck_link_id,
           };
@@ -264,42 +264,47 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      if (downloadTarget.watermarkEnabled) {
-        const serviceRoleKey = Deno.env.get("PROJECT_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-        if (!serviceRoleKey) {
-          return new Response(JSON.stringify({ error: "Watermarked downloads are temporarily unavailable" }), {
+      const serviceRoleKey = Deno.env.get("PROJECT_SECRET_KEY") || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      const admin = serviceRoleKey ? createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      }) : null;
+
+      // Only an explicit preference from the authorized RPC permits skipping
+      // the privileged read. Older RPCs reported effective watermarking alone.
+      if (downloadTarget.watermarkRequired !== false || downloadTarget.watermarkEnabled) {
+        const metadata = await admin?.from("decks")
+          .select("user_id, watermark_enabled, watermark_status, watermark_revision, watermarked_file_path")
+          .eq("id", downloadTarget.deckId)
+          .maybeSingle();
+        const watermarkDeck = metadata?.data;
+        if (metadata?.error || !watermarkDeck || typeof watermarkDeck.watermark_enabled !== "boolean") {
+          return new Response(JSON.stringify({ error: "Downloads are temporarily unavailable" }), {
             status: 503,
             headers: JSON_RESPONSE_HEADERS,
           });
         }
-        const admin = createClient(supabaseUrl, serviceRoleKey, {
-          auth: { autoRefreshToken: false, persistSession: false },
-        });
-        const { data: watermarkDeck, error: watermarkError } = await admin
-          .from("decks")
-          .select("user_id, watermark_enabled, watermark_status, watermark_revision, watermarked_file_path")
-          .eq("id", downloadTarget.deckId)
-          .maybeSingle();
-        const expectedWatermarkedPath = watermarkDeck
-          ? `${watermarkDeck.user_id}/watermarks/${downloadTarget.deckId}/${watermarkDeck.watermark_revision}.pdf`
-          : null;
-        if (
-          watermarkError ||
-          !watermarkDeck?.watermark_enabled ||
-          watermarkDeck.watermark_status !== "ready" ||
-          !watermarkDeck.watermarked_file_path ||
-          watermarkDeck.watermarked_file_path !== expectedWatermarkedPath
-        ) {
-          return new Response(JSON.stringify({
-            error: "Watermarked download is still being prepared",
-            code: "watermark_not_ready",
-          }), {
-            status: 409,
-            headers: JSON_RESPONSE_HEADERS,
-          });
+
+        if (downloadTarget.watermarkRequired === true || downloadTarget.watermarkEnabled || watermarkDeck.watermark_enabled) {
+          if (!downloadTarget.watermarkEnabled) {
+            return new Response(JSON.stringify({ error: "Watermarked downloads are unavailable for this deck" }), {
+              status: 403,
+              headers: JSON_RESPONSE_HEADERS,
+            });
+          }
+          const expectedPath = `${watermarkDeck.user_id}/watermarks/${downloadTarget.deckId}/${watermarkDeck.watermark_revision}.pdf`;
+          if (!watermarkDeck.watermark_enabled || watermarkDeck.watermark_status !== "ready"
+            || watermarkDeck.watermarked_file_path !== expectedPath) {
+            return new Response(JSON.stringify({
+              error: "Watermarked download is still being prepared",
+              code: "watermark_not_ready",
+            }), {
+              status: 409,
+              headers: JSON_RESPONSE_HEADERS,
+            });
+          }
+          downloadTarget.path = watermarkDeck.watermarked_file_path;
+          downloadTarget.fileType = "pdf";
         }
-        downloadTarget.path = watermarkDeck.watermarked_file_path;
-        downloadTarget.fileType = "pdf";
       }
 
       const safeTitle = downloadTarget.title
@@ -314,14 +319,8 @@ Deno.serve(async (req: Request) => {
       const downloadUrl = await presignDownloadUrl("decks", downloadTarget.path, filename, 60);
 
       const isValidRequestId = requestId !== null && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId);
-      if (isValidRequestId && visitorId) {
-        const serviceRoleKey = Deno.env.get("PROJECT_SECRET_KEY") ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-        if (!serviceRoleKey) {
-          console.error("[sign-deck-url] Download analytics skipped: service role key is unavailable");
-        } else {
-          const admin = createClient(supabaseUrl, serviceRoleKey, {
-            auth: { autoRefreshToken: false, persistSession: false },
-          });
+      if (isValidRequestId && visitorId && admin) {
+        try {
           const { error: analyticsError } = await admin.rpc("record_deck_download", {
             p_request_id: requestId,
             p_deck_id: downloadTarget.deckId,
@@ -331,14 +330,11 @@ Deno.serve(async (req: Request) => {
             p_data_room_id: downloadTarget.dataRoomId ?? null,
             p_actor_user_id: authenticatedUser?.id ?? null,
           });
-          if (analyticsError) {
-            console.error("[sign-deck-url] Failed to record download analytics:", {
-              code: analyticsError.code,
-              message: analyticsError.message,
-            });
-          }
+          if (analyticsError) throw analyticsError;
+        } catch (analyticsError) {
+          console.error("[sign-deck-url] Failed to record download analytics:", analyticsError);
         }
-      } else {
+      } else if (!isValidRequestId || !visitorId) {
         console.warn("[sign-deck-url] Download analytics skipped: invalid tracking metadata");
       }
 

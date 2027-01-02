@@ -5,14 +5,17 @@ import { WorkspaceShell } from "../components/layout/WorkspaceShell";
 import { Button } from "../components/ui/button";
 import { DeckSettingsForm } from "../components/dashboard/DeckSettingsForm";
 import { deckService } from "../services/deckService";
-import { Deck } from "../types";
+import type { Deck, DeckLink } from "../types";
 import { useAuth } from "../contexts/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
+import { deckLinkQueryKeys } from "../hooks/useDeckLinks";
+import { deckQueryKeys } from "../hooks/useDecks";
+import { getDeckLinkShareUrl } from "../utils/url";
 
 export default function EditDeck() {
   const { deckId } = useParams<{ deckId: string }>();
   const navigate = useNavigate();
-  const { session } = useAuth();
+  const { session, profile } = useAuth();
   const queryClient = useQueryClient();
   const [deck, setDeck] = useState<Deck | null>(null);
   const [loading, setLoading] = useState(true);
@@ -27,6 +30,27 @@ export default function EditDeck() {
         .finally(() => setLoading(false));
     }
   }, [deckId, session]);
+
+  async function refreshRenamedDeckLinks(updated: Deck) {
+    const queryKey = deckLinkQueryKeys.list(updated.id, updated.user_id);
+    const workspaceSlug = profile?.handle;
+    await queryClient.cancelQueries({ queryKey, exact: true });
+    if (workspaceSlug) {
+      queryClient.setQueryData<DeckLink[]>(queryKey, (links) =>
+        links?.map((link) => link.link_alias ? link : {
+          ...link,
+          share_url: getDeckLinkShareUrl(workspaceSlug, updated.slug),
+        }),
+      );
+    } else {
+      // Never leave an outdated URL available when it cannot be rebuilt.
+      queryClient.removeQueries({ queryKey, exact: true });
+    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey, exact: true }),
+      queryClient.invalidateQueries({ queryKey: deckQueryKeys.list(updated.user_id) }),
+    ]);
+  }
 
   if (loading) {
     return (
@@ -101,7 +125,12 @@ export default function EditDeck() {
             <div className="relative z-10">
               <DeckSettingsForm
                 deck={deck}
-                onUpdate={setDeck}
+                onUpdate={(updated) => {
+                  setDeck(updated);
+                  if (updated.slug !== deck.slug) {
+                    void refreshRenamedDeckLinks(updated);
+                  }
+                }}
                 onDelete={async (id) => {
                   const { dbDeleted, assetsDeleted, deletionPending, cleanupError } = await deckService.deleteDeck(id, deck.file_url, deck.slug);
                   

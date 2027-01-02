@@ -2,6 +2,7 @@
 
 const reactQueryMocks = vi.hoisted(() => ({
   invalidateQueries: vi.fn(() => Promise.resolve()),
+  getQueryState: vi.fn(),
   useQuery: vi.fn((options: unknown) => options),
   useMutation: vi.fn((options: {
     mutationFn: (variables?: unknown) => Promise<unknown>;
@@ -18,7 +19,10 @@ const reactQueryMocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-query", () => ({
   useQuery: reactQueryMocks.useQuery,
   useMutation: reactQueryMocks.useMutation,
-  useQueryClient: vi.fn(() => ({ invalidateQueries: reactQueryMocks.invalidateQueries })),
+  useQueryClient: vi.fn(() => ({
+    invalidateQueries: reactQueryMocks.invalidateQueries,
+    getQueryState: reactQueryMocks.getQueryState,
+  })),
 }));
 
 vi.mock("../services/deckLinkService", () => ({
@@ -50,7 +54,7 @@ import { deckLinkService } from "../services/deckLinkService";
 describe("useDeckLinks hooks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    reactQueryMocks.invalidateQueries.mockClear();
+    reactQueryMocks.getQueryState.mockReset();
   });
 
   it("uses a stable deck link query key", () => {
@@ -88,20 +92,32 @@ describe("useDeckLinks hooks", () => {
     });
   });
 
-  it("does not reject completed create or delete mutations when count telemetry fails", async () => {
-    vi.mocked(deckLinkService.listDeckLinks).mockRejectedValueOnce(new Error("Count unavailable"));
+  it("uses the refreshed cache for create/delete counts without an extra links request", async () => {
+    reactQueryMocks.getQueryState.mockReturnValueOnce({
+      status: "success", isInvalidated: false, data: [{ id: "link-1" }],
+    });
     const createMutation = useCreateDeckLink("deck-1", "user-1");
 
     await expect(createMutation.mutateAsync(undefined)).resolves.toEqual({ id: "link-1" });
-    expect(analyticsMocks.capture).not.toHaveBeenCalled();
+    expect(analyticsMocks.capture).toHaveBeenCalledWith("deck_link_created", expect.objectContaining({ link_count_after: 1 }));
 
-    vi.mocked(deckLinkService.listDeckLinks).mockResolvedValueOnce([]);
-    analyticsMocks.capture.mockImplementationOnce(() => {
-      throw new Error("Analytics unavailable");
+    reactQueryMocks.getQueryState.mockImplementation((key) => {
+      return key[0] === "deck-links"
+        ? { status: "success", isInvalidated: true, data: [{ id: "link-1" }] }
+        : { status: "success", isInvalidated: false, data: [{ id: "deck-1", total_link_count: 0 }] };
     });
+    analyticsMocks.capture.mockReturnValueOnce(new Promise(() => {}));
     const deleteMutation = useDeleteDeckLink("deck-1", "user-1");
 
     await expect(deleteMutation.mutateAsync("link-1")).resolves.toBeUndefined();
+    expect(analyticsMocks.capture).toHaveBeenCalledWith("deck_link_deleted", expect.objectContaining({ link_count_after: 0 }));
+    expect(deckLinkService.listDeckLinks).not.toHaveBeenCalled();
+  });
+
+  it("records the mutation without a guessed count when no refreshed data is available", async () => {
+    await useDeleteDeckLink("deck-1", "user-1").mutateAsync("link-1");
+    expect(analyticsMocks.capture.mock.lastCall?.[1]).not.toHaveProperty("link_count_after");
+    expect(deckLinkService.listDeckLinks).not.toHaveBeenCalled();
   });
 
   it("invalidates the same cache paths after enable and disable mutations", async () => {
