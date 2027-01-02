@@ -6,7 +6,9 @@ import DeckAnalytics from "../pages/DeckAnalytics";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { ContentView } from "../components/dashboard/ContentView";
 import { DashboardView } from "../components/dashboard/DashboardView";
+import { DashboardContentSkeleton } from "../components/dashboard/DashboardSkeleton";
 import { WorkspaceShell } from "../components/layout/WorkspaceShell";
+import { WorkspaceSkeleton } from "../components/layout/WorkspaceSkeleton";
 import { PresentationThemeBoundary } from "../components/ui/presentation-theme-boundary";
 import { DataRoomDocumentViewer } from "../components/viewer/DataRoomDocumentViewer";
 import { AiSummarySidebar, type AiSummarySidebarChatMessage } from "../components/viewer/AiSummarySidebar";
@@ -268,6 +270,25 @@ export const OverviewPopulated: Story = { render: () => {
 export const OverviewEmpty: Story = { render: () => {
   const client = createStoryClient((queryClient) => seedPortfolio(queryClient, []));
   return <ShellStory activePath="/" action="New deck" client={client}><div className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-10"><DashboardView /></div></ShellStory>;
+} };
+
+export const OverviewSkeleton: Story = { render: () => (
+  <>
+    <header className="sr-only">
+      <h1>Dashboard loading</h1>
+    </header>
+    <WorkspaceSkeleton />
+  </>
+) };
+
+export const OverviewContentSkeleton: Story = { render: () => {
+  const client = createStoryClient(() => undefined);
+  return (
+    <ShellStory activePath="/" action="New deck" client={client}>
+      <h1 className="sr-only">Dashboard loading</h1>
+      <DashboardContentSkeleton />
+    </ShellStory>
+  );
 } };
 
 export const ContentPopulated: Story = { render: () => {

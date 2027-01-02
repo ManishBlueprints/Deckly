@@ -145,19 +145,19 @@ export function AboutYouOnboardingModal({
       <DialogContent size="xl" closeOnOutsideClick={canDismiss && !saving} hideClose className="p-0">
           <DialogTitle className="sr-only">Help us personalize your workspace</DialogTitle>
           <DialogDescription className="sr-only">Tell us about your role and primary use case.</DialogDescription>
-            <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-surface-low">
+            <div className="px-5 py-4 border-b border-ui-border flex items-center justify-between bg-ui-surface-subtle">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-muted-foreground">
                   About You
                 </p>
-                <h2 className="text-lg font-bold text-white">
+                <h2 className="text-lg font-bold text-ui-text">
                   Help us personalize your workspace
                 </h2>
               </div>
               {canDismiss && onClose && (
                 <button
                   onClick={onClose}
-                  className="p-2 text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+                  className="p-2 text-ui-muted hover:text-ui-text hover:bg-ui-surface-subtle transition-colors"
                   disabled={saving}
                 >
                   <X size={20} />
@@ -166,11 +166,11 @@ export function AboutYouOnboardingModal({
             </div>
 
             <div className="p-4 md:p-6 space-y-6 max-h-[80vh] overflow-y-auto custom-scrollbar">
-              <div className="bg-deckly-primary/10 border border-deckly-primary/20 p-4">
-                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-deckly-primary">
+              <div className="bg-ui-primary/10 border border-ui-primary/20 p-4">
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-ui-primary">
                   Optional. Helps us tailor the product.
                 </p>
-                <p className="mt-2 text-xs text-slate-400">
+                <p className="mt-2 text-xs text-ui-muted">
                   {needsUsername
                     ? "We couldn't auto-pick a username from signup, so please set one before continuing."
                     : "If you'd rather skip the optional fields, you can do that now and edit them later."}
@@ -191,9 +191,9 @@ export function AboutYouOnboardingModal({
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className={cn(
-                    "w-full px-4 py-3 bg-surface-lowest border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-deckly-primary/30 focus:border-deckly-primary transition-all",
+                    "w-full px-4 py-3 bg-surface-lowest border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ui-primary/30 focus:border-ui-primary transition-all",
                     needsUsername
-                      ? "border-deckly-primary/30"
+                      ? "border-ui-primary/30"
                       : "border-border",
                   )}
                   placeholder="Enter your display name"
@@ -213,7 +213,7 @@ export function AboutYouOnboardingModal({
                     name="onboarding-role"
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
-                    className="w-full px-4 py-3 bg-surface-lowest border border-border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-deckly-primary/30 focus:border-deckly-primary transition-all"
+                    className="w-full px-4 py-3 bg-surface-lowest border border-border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ui-primary/30 focus:border-ui-primary transition-all"
                   >
                     <option value="">Select role</option>
                     {ONBOARDING_ROLE_OPTIONS.map((option) => (
@@ -236,7 +236,7 @@ export function AboutYouOnboardingModal({
                     name="onboarding-team-size"
                     value={companySize}
                     onChange={(e) => setCompanySize(e.target.value)}
-                    className="w-full px-4 py-3 bg-surface-lowest border border-border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-deckly-primary/30 focus:border-deckly-primary transition-all"
+                    className="w-full px-4 py-3 bg-surface-lowest border border-border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ui-primary/30 focus:border-ui-primary transition-all"
                   >
                     <option value="">Select size</option>
                     {ONBOARDING_TEAM_OPTIONS.map((option) => (
@@ -259,7 +259,7 @@ export function AboutYouOnboardingModal({
                     name="onboarding-primary-use-case"
                     value={primaryUseCase}
                     onChange={(e) => setPrimaryUseCase(e.target.value)}
-                    className="w-full px-4 py-3 bg-surface-lowest border border-border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-deckly-primary/30 focus:border-deckly-primary transition-all"
+                    className="w-full px-4 py-3 bg-surface-lowest border border-border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ui-primary/30 focus:border-ui-primary transition-all"
                   >
                     <option value="">Select use case</option>
                     {ONBOARDING_USE_CASE_OPTIONS.map((option) => (
@@ -275,7 +275,7 @@ export function AboutYouOnboardingModal({
                 <button
                   onClick={handleComplete}
                   disabled={saving || (needsUsername && !username.trim())}
-                  className="flex-1 py-3 bg-deckly-primary text-slate-950 font-bold uppercase tracking-[0.2em] text-[10px] hover:brightness-110 transition-all disabled:opacity-30 flex items-center justify-center gap-2"
+                  className="flex-1 py-3 bg-ui-primary text-ui-primary-text font-bold uppercase tracking-[0.2em] text-[10px] hover:bg-ui-primary/90 transition-all disabled:opacity-30 flex items-center justify-center gap-2"
                 >
                   {saving ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -289,7 +289,7 @@ export function AboutYouOnboardingModal({
                   <button
                     onClick={handleSkip}
                     disabled={saving}
-                    className="flex-1 py-3 bg-transparent hover:bg-white/5 text-muted-foreground font-bold uppercase tracking-[0.2em] text-[10px] border border-border transition-all disabled:opacity-50"
+                    className="flex-1 py-3 bg-transparent hover:bg-ui-surface-subtle text-ui-muted font-bold uppercase tracking-[0.2em] text-[10px] border border-ui-border transition-all disabled:opacity-50"
                   >
                     Skip for now
                   </button>

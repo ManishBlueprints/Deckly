@@ -43,12 +43,11 @@ export const JoyrideWrapper: React.FC<JoyrideWrapperProps> = ({
       border: color("--ui-border"),
       primary: color("--ui-primary"),
       primaryText: color("--ui-primary-text"),
-      scrim: color("--ui-scrim", 0.72),
+      scrim: color("--ui-scrim", theme === "light" ? 0.4 : 0.72),
       shadow: root.getPropertyValue("--ui-shadow-overlay").trim(),
       zIndex: Number(root.getPropertyValue("--ui-layer-tour")) || 80,
     };
   })();
-  void theme;
 
   // Memoize steps to inject skipBeacon natively if not present
   const processedSteps: Step[] = React.useMemo(

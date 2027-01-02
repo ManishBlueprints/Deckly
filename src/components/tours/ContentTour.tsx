@@ -81,10 +81,10 @@ export const ContentTour: React.FC = () => {
         target: '[data-tour="analytics-btn"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Next Step: Analytics 📊
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               Great job uploading! Now, click here to see your{" "}
               <strong>Analytics</strong>. Find out exactly which slide is losing
               you investors.
@@ -99,10 +99,10 @@ export const ContentTour: React.FC = () => {
         target: '[data-tour="edit-btn"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Non-Destructive Edits
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               Fixed a typo? Update the file here. The link stays exactly the
               same—no need to resend emails!
             </p>
@@ -116,10 +116,10 @@ export const ContentTour: React.FC = () => {
         target: '[data-tour="delete-btn"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Complete Control
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               Close the round? Delete the deck to revoke all public access
               instantly.
             </p>

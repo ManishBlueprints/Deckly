@@ -77,6 +77,42 @@ it("restores from the auth event and records session, profile, and branding span
   expect(mocks.unsubscribe).toHaveBeenCalledOnce();
 });
 
+it("clears cached account data when the authenticated user changes", async () => {
+  mocks.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: mocks.unsubscribe } } });
+  mocks.getProfile.mockResolvedValue({ id: "account-a", full_name: "Account A" });
+  mocks.getBrandingSettings.mockResolvedValue(null);
+
+  const client = new QueryClient();
+  client.setQueryData(["data-rooms"], [{ id: "previous-account-room" }]);
+
+  function AuthStatus() {
+    const { loading, session } = useAuth();
+    return loading ? "Restoring session" : session?.user.id ?? "signed-out";
+  }
+
+  const view = render(createElement(QueryClientProvider, { client },
+    createElement(AuthProvider, { children: createElement(AuthStatus) }),
+  ));
+  try {
+    const [onAuthStateChange] = mocks.onAuthStateChange.mock.lastCall!;
+    await act(async () => onAuthStateChange("INITIAL_SESSION", {
+      user: { id: "account-a", created_at: "2020-01-01" },
+    } as Session));
+    expect(client.getQueryData(["data-rooms"])).toEqual([{ id: "previous-account-room" }]);
+
+    mocks.getProfile.mockResolvedValue({ id: "account-b", full_name: "Account B" });
+    await act(async () => onAuthStateChange("SIGNED_IN", {
+      user: { id: "account-b", created_at: "2021-01-01" },
+    } as Session));
+
+    expect(client.getQueryData(["data-rooms"])).toBeUndefined();
+    expect(client.getQueryData(["profile", "account-a"])).toBeUndefined();
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});
+
 it("checks a perceived expiry once and keeps access while the server says the grant is active", async () => {
   vi.useFakeTimers({ now: new Date("2026-12-26T12:00:00Z") });
   const client = new QueryClient();

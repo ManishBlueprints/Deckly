@@ -45,8 +45,8 @@ export const DashboardTour: React.FC = () => {
         target: '[data-tour="stat-card-0"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">Total Visits</h3>
-            <p className="text-slate-300 text-sm">
+            <h3 className="text-xl font-bold text-ui-text mb-2">Total Visits</h3>
+            <p className="text-ui-muted text-sm">
               This shows the total number of unique visits across all your
               active decks.
             </p>
@@ -59,8 +59,8 @@ export const DashboardTour: React.FC = () => {
         target: '[data-tour="stat-card-1"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">Time Spent</h3>
-            <p className="text-slate-300 text-sm">
+            <h3 className="text-xl font-bold text-ui-text mb-2">Time Spent</h3>
+            <p className="text-ui-muted text-sm">
               Track how much time investors are spending interacting with your
               content.
             </p>
@@ -73,8 +73,8 @@ export const DashboardTour: React.FC = () => {
         target: '[data-tour="stat-card-2"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">Total Saves</h3>
-            <p className="text-slate-300 text-sm">
+            <h3 className="text-xl font-bold text-ui-text mb-2">Total Saves</h3>
+            <p className="text-ui-muted text-sm">
               See how many times your decks have been saved for later review.
             </p>
           </div>
@@ -86,10 +86,10 @@ export const DashboardTour: React.FC = () => {
         target: '[data-tour="engagement-chart"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Engagement Over Time
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               This chart visualizes your activity over the last 7 days. Switch
               between Visits, Duration, and Saves to see detailed daily
               breakdowns.
@@ -103,10 +103,10 @@ export const DashboardTour: React.FC = () => {
         target: '[data-tour="top-decks"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Top Performing Decks
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               Quickly identify which assets are gaining the most traction in
               your portfolio.
             </p>

@@ -77,7 +77,7 @@ export function AnalyticsChart({
                     key={i}
                     className="flex-1 max-w-16 h-full flex flex-col justify-end pb-2"
                   >
-                    <div className="w-full bg-surface-high animate-pulse h-24" />
+                    <div className="w-full bg-ui-subtle h-24 rounded-t-sm" />
                   </div>
                 ))
             : data.map((val, i) => (

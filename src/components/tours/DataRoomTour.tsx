@@ -66,10 +66,10 @@ export const DataRoomTour: React.FC<DataRoomTourProps> = ({
         target: '[data-tour="new-room-btn"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Create a Data Room
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               Data rooms let you bundle multiple decks and files into one secure
               space. Click here to create your first.
             </p>

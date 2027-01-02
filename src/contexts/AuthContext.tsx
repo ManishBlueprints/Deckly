@@ -111,6 +111,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [initializationError, setInitializationError] = useState<string | null>(
     null,
   );
+  const previousUserIdRef = useRef<string | null>(null);
+
+  const resetQueryCache = () => {
+    void queryClient.cancelQueries();
+    queryClient.clear();
+  };
 
   // TanStack Queries
   const { data: storedProfile, isLoading: profileLoading, isLoadingError: profileError } =
@@ -220,6 +226,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
 
+      const nextUserId = session?.user?.id ?? null;
+      if (previousUserIdRef.current && previousUserIdRef.current !== nextUserId) {
+        void queryClient.cancelQueries();
+        queryClient.clear();
+      }
+      previousUserIdRef.current = nextUserId;
+
       setSession(session);
 
       if (event === "PASSWORD_RECOVERY") {
@@ -227,6 +240,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setPasswordRecovery(true);
       } else if (event === "SIGNED_OUT" || !session) {
         clearPasswordRecovery();
+        void queryClient.cancelQueries();
         queryClient.clear();
       } else {
         // Keep the recovery marker for the same user through reloads and refreshes.
@@ -263,7 +277,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
     clearPasswordRecovery();
-    queryClient.clear();
+    resetQueryCache();
   };
 
   const signOutAllDevices = async () => {
@@ -271,14 +285,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     const { error } = await supabase.auth.signOut({ scope: "global" });
     if (error) throw error;
     clearPasswordRecovery();
-    queryClient.clear();
+    resetQueryCache();
   };
 
   const deleteAccount = async () => {
     await userService.deleteAccount();
     // The auth row is gone — clear local state and redirect
     clearPasswordRecovery();
-    queryClient.clear();
+    resetQueryCache();
     try {
       await supabase.auth.signOut();
     } catch (err) {

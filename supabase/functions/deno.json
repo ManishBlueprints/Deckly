@@ -1,4 +1,7 @@
 {
+  "tasks": {
+    "test:edge": "deno check --frozen */index.ts && deno test --frozen --allow-env"
+  },
   "imports": {
     "@supabase/supabase-js": "npm:@supabase/supabase-js@2.112.3",
     "@std/http": "jsr:@std/http@0.224.5",

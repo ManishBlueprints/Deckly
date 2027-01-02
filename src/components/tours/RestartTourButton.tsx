@@ -25,10 +25,10 @@ export const RestartTourButton: React.FC = () => {
       whileHover={{ scale: 1.05 }}
       whileTap={{ scale: 0.95 }}
       onClick={handleRestart}
-      className="fixed bottom-8 right-24 z-[var(--ui-layer-tour)] flex items-center gap-2 px-4 py-2.5 bg-surface-card border border-white/5 text-slate-400 hover:text-white transition-all shadow-2xl rounded-none group overflow-hidden"
+      className="fixed bottom-8 right-24 z-[var(--ui-layer-tour)] flex items-center gap-2 px-4 py-2.5 bg-ui-elevated border border-ui-border text-ui-muted hover:text-ui-text transition-all shadow-overlay rounded-none group overflow-hidden"
       title="Restart Tutorial"
     >
-      <div className="absolute inset-0 bg-white/5 translate-y-full group-hover:translate-y-0 transition-transform duration-300" />
+      <div className="absolute inset-0 bg-ui-subtle translate-y-full group-hover:translate-y-0 transition-transform duration-300" />
       <RotateCcw
         size={14}
         className="relative z-10 group-hover:rotate-[-45deg] transition-transform duration-300"

@@ -109,3 +109,74 @@ it("sends signed-in visitors with incomplete onboarding to their next step", asy
   expect(await screen.findByText("Profile content")).toBeTruthy();
   expect(window.location.pathname + window.location.search).toBe("/profile?onboarding=about-you");
 });
+
+it.each(["/", "/login"])("shows the neutral dashboard skeleton while session checks are pending at %s", async (entryPath) => {
+  window.history.replaceState(null, "", entryPath);
+  mocks.useAuth.mockReturnValue({ session: null, loading: true, initializationError: null });
+
+  renderApp();
+
+  expect(screen.getByRole("status").textContent).toContain("Loading your dashboard");
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: "Dashboard" })).toBeNull();
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+});
+
+it("shows a neutral retry path when session restoration is slow", async () => {
+  window.history.replaceState(null, "", "/");
+  mocks.useAuth.mockReturnValue({ session: null, loading: true, initializationError: "connection_slow" });
+
+  renderApp();
+
+  expect(screen.getByRole("status").textContent).toContain("Still connecting to your workspace");
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+
+it("keeps the existing loading screen on non-dashboard routes", async () => {
+  window.history.replaceState(null, "", "/content");
+  mocks.useAuth.mockReturnValue({ session: null, loading: true, initializationError: null });
+
+  renderApp();
+
+  expect(screen.getByText("Initializing Deckly...")).toBeTruthy();
+  expect(screen.queryByText("Loading your dashboard")).toBeNull();
+});
+
+it("shows recovery with retry and sign out when the profile check fails", async () => {
+  window.history.replaceState(null, "", "/");
+  const refreshProfile = vi.fn().mockResolvedValue(undefined);
+  const refreshBranding = vi.fn().mockResolvedValue(undefined);
+  const signOut = vi.fn().mockResolvedValue(undefined);
+  mocks.useAuth.mockReturnValue({
+    session,
+    loading: false,
+    profile: null,
+    profileLoading: false,
+    profileError: true,
+    brandingLoading: false,
+    brandingError: false,
+    refreshProfile,
+    refreshBranding,
+    signOut,
+  });
+
+  renderApp();
+
+  expect(screen.getByText("We couldn’t load your profile. Please retry.")).toBeTruthy();
+  screen.getByRole("button", { name: "Retry" }).click();
+  await waitFor(() => expect(refreshProfile).toHaveBeenCalledTimes(1));
+  expect(refreshBranding).not.toHaveBeenCalled();
+
+  screen.getByRole("button", { name: "Sign out" }).click();
+  await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+});
+
+it("shows the sign-in form as soon as session detection finishes signed out", async () => {
+  window.history.replaceState(null, "", "/login");
+  mocks.useAuth.mockReturnValue({ session: null, loading: false });
+
+  renderApp();
+
+  expect(await screen.findByText("Sign in form")).toBeTruthy();
+});
