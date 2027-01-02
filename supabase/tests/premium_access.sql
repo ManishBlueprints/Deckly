@@ -401,6 +401,14 @@ BEGIN
   IF NOT (SELECT allow_download FROM public.decks WHERE id = v_deck) THEN
     RAISE EXCEPTION 'An untouched replacement disabled uninterrupted download access';
   END IF;
+
+  SELECT job_id INTO v_job FROM public.prepare_office_processing_draft(
+    v_user, 'New draft', 'new-office-draft', null, 'draft.docx', 'docx', 100
+  );
+  IF NOT EXISTS (SELECT FROM public.document_processing_jobs
+      WHERE id = v_job AND user_id = v_user AND status = 'awaiting_upload') THEN
+    RAISE EXCEPTION 'Office draft preparation failed after changing the lock order';
+  END IF;
 END;
 $$;
 

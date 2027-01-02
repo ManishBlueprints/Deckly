@@ -732,6 +732,86 @@ CREATE TRIGGER preserve_converted_raise_download_history
   BEFORE DELETE ON public.deck_download_events
   FOR EACH ROW EXECUTE FUNCTION public.preserve_converted_raise_download_history();
 
+CREATE OR REPLACE FUNCTION public.prepare_office_processing_draft(
+  p_user_id UUID,
+  p_title TEXT,
+  p_slug TEXT,
+  p_description TEXT,
+  p_source_filename TEXT,
+  p_source_file_type TEXT,
+  p_source_size_bytes BIGINT,
+  p_require_email BOOLEAN DEFAULT FALSE,
+  p_require_password BOOLEAN DEFAULT FALSE,
+  p_view_password TEXT DEFAULT NULL,
+  p_expires_at TIMESTAMPTZ DEFAULT NULL,
+  p_allow_download BOOLEAN DEFAULT FALSE,
+  p_watermark_enabled BOOLEAN DEFAULT FALSE,
+  p_watermark_text TEXT DEFAULT NULL
+)
+RETURNS TABLE(job_id UUID, deck_id UUID, source_path TEXT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_job_id UUID := gen_random_uuid();
+  v_deck_id UUID := gen_random_uuid();
+  v_revision UUID := gen_random_uuid();
+  v_watermark_revision UUID := CASE WHEN p_watermark_enabled THEN gen_random_uuid() ELSE NULL END;
+  v_file_type TEXT := lower(btrim(p_source_file_type));
+  v_path TEXT;
+  v_limit public.tier_limits;
+BEGIN
+  IF v_file_type NOT IN ('doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx') THEN
+    RAISE EXCEPTION 'Unsupported Office document type';
+  END IF;
+  IF p_source_size_bytes IS NULL OR p_source_size_bytes <= 0 THEN RAISE EXCEPTION 'Invalid document size'; END IF;
+  -- Match replacement preparation: lock the profile before reserving quota.
+  PERFORM 1 FROM public.profiles WHERE id = p_user_id FOR UPDATE;
+  IF NOT public.has_live_feature_for_user(p_user_id, 'office_conversion') THEN
+    RAISE EXCEPTION 'Office conversion requires the Share plan';
+  END IF;
+  IF p_watermark_enabled AND NOT public.has_live_feature_for_user(p_user_id, 'deck_watermarking') THEN
+    RAISE EXCEPTION 'Deck watermarking requires the Raise plan';
+  END IF;
+  IF p_watermark_enabled AND char_length(btrim(COALESCE(p_watermark_text, ''))) NOT BETWEEN 1 AND 80 THEN
+    RAISE EXCEPTION 'Watermark text must be between 1 and 80 characters';
+  END IF;
+  v_limit := public.get_tier_limit_for_user(p_user_id);
+  IF v_limit IS NULL OR p_source_size_bytes > v_limit.max_viewable_document_size_bytes THEN
+    RAISE EXCEPTION 'Document exceeds the viewable document size limit';
+  END IF;
+  PERFORM public.assert_document_processing_quota(p_user_id, CASE WHEN p_watermark_enabled THEN 6 ELSE 5 END);
+  v_path := p_user_id::text || '/processing/' || v_job_id::text || '/source.' || v_file_type;
+
+  INSERT INTO public.decks (
+    id, user_id, title, slug, description, file_url, file_size, file_type,
+    status, display_mode, pages, require_email, require_password, view_password,
+    expires_at, allow_download, source_filename, content_revision,
+    watermark_enabled, watermark_text, watermark_revision, watermark_status
+  ) VALUES (
+    v_deck_id, p_user_id, p_title, p_slug, p_description, v_path, p_source_size_bytes, v_file_type,
+    'PENDING', 'raw', '[]'::jsonb, p_require_email, p_require_password, p_view_password,
+    p_expires_at, p_allow_download, p_source_filename, v_revision,
+    p_watermark_enabled, CASE WHEN p_watermark_enabled THEN btrim(p_watermark_text) ELSE NULL END,
+    COALESCE(v_watermark_revision, gen_random_uuid()), CASE WHEN p_watermark_enabled THEN 'pending' ELSE 'disabled' END
+  );
+  INSERT INTO public.document_processing_jobs (
+    id, deck_id, user_id, operation, status, source_path, source_filename,
+    source_file_type, source_size_bytes, source_content_revision, watermark_revision,
+    requested_watermark_enabled, requested_watermark_text, reserved_bytes, reserved_credits,
+    deadline_at, cleanup_after
+  ) VALUES (
+    v_job_id, v_deck_id, p_user_id, 'office_publish', 'awaiting_upload', v_path, p_source_filename,
+    v_file_type, p_source_size_bytes, v_revision, v_watermark_revision,
+    p_watermark_enabled, CASE WHEN p_watermark_enabled THEN btrim(p_watermark_text) ELSE NULL END,
+    p_source_size_bytes, CASE WHEN p_watermark_enabled THEN 6 ELSE 5 END,
+    NOW() + INTERVAL '60 minutes', NOW() + INTERVAL '7 days'
+  );
+  RETURN QUERY SELECT v_job_id, v_deck_id, v_path;
+END;
+$$;
+
 -- Preserve the owner's saved setting for an untouched replacement. Legacy callers default to off.
 
 CREATE OR REPLACE FUNCTION public.prepare_office_processing_replacement_v2(
