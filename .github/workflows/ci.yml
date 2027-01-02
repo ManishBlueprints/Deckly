@@ -23,14 +23,8 @@ jobs:
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
         with:
           deno-version: v2.7.2
-      - name: Check Edge Functions and exercise cleanup and billing
-        working-directory: supabase/functions
-        run: |
-          deno check --frozen */index.ts
-          deno test --frozen --allow-env _shared/*.test.ts cleanup-document-processing/cleanup.test.ts
-      - name: Replay migrations on a disposable local stack
-        run: npx --no-install supabase db start
-      - run: npm run test:db
+      - name: Check Edge Functions and test the local database
+        run: npm run test:backend
 
   build:
     runs-on: ubuntu-latest
