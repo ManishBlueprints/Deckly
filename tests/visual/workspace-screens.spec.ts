@@ -13,6 +13,8 @@ const stories = [
   "screens-workspace--content-populated",
   "screens-workspace--overview-empty",
   "screens-workspace--overview-populated",
+  "screens-workspace--overview-skeleton",
+  "screens-workspace--overview-content-skeleton",
   "screens-workspace--profile-plan",
   "screens-overview-active-decks--populated",
   "screens-overview-active-decks--empty",

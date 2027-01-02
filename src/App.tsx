@@ -14,9 +14,15 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import { AppToaster } from "./components/ui/app-toaster";
 import { PresentationThemeBoundary } from "./components/ui/presentation-theme-boundary";
 import { WorkspaceShell } from "./components/layout/WorkspaceShell";
+import { WorkspaceSkeleton } from "./components/layout/WorkspaceSkeleton";
+import { DashboardContentSkeleton } from "./components/dashboard/DashboardSkeleton";
 import { TourProvider } from "./contexts/TourContext";
 import { deckService } from "./services/deckService";
-import { timeStartupStage } from "./services/startupTiming";
+import {
+  timeStartupStage,
+  useStartupMilestone,
+  type StartupMilestoneName,
+} from "./services/startupTiming";
 import { deckListQueryOptions } from "./hooks/useDecks";
 import { getOnboardingStage, isOnboardingComplete } from "./utils/onboarding";
 
@@ -48,19 +54,19 @@ const LoadingFallback = () => (
   </div>
 );
 
-const DashboardLoading = () => (
-  <div role="status" className="flex flex-col items-center justify-center gap-4 py-40 text-ui-muted">
-    <div aria-hidden="true" className="h-10 w-10 animate-spin rounded-full border-2 border-ui-primary/20 border-t-ui-primary" />
-    <p className="font-medium">Loading your stats...</p>
-  </div>
-);
+const StartupMilestone = ({ name }: { name: StartupMilestoneName }) => {
+  useStartupMilestone(name);
+  return null;
+};
 
 const WorkspaceLoadError = ({
   message,
   onRetry,
+  onSignOut,
 }: {
   message: string;
   onRetry: () => void;
+  onSignOut: () => Promise<void>;
 }) => (
   <div className="flex min-h-screen flex-col items-center justify-center bg-ui-canvas p-6 text-center text-ui-text">
     <div className="w-full max-w-md space-y-4 rounded-[var(--ui-radius-major)] border border-ui-border bg-ui-surface p-6 shadow-[var(--ui-shadow-surface)]">
@@ -71,12 +77,22 @@ const WorkspaceLoadError = ({
         <h2 className="text-lg font-bold text-ui-text">We couldn’t load your workspace</h2>
         <p className="text-sm text-ui-muted">{message}</p>
       </div>
-      <button
-        onClick={onRetry}
-        className="rounded-[var(--ui-radius-control)] bg-ui-primary px-6 py-2.5 text-sm font-bold text-ui-primary-text transition-all hover:brightness-105"
-      >
-        Retry
-      </button>
+      <div className="flex flex-col justify-center gap-3 sm:flex-row">
+        <button
+          onClick={onRetry}
+          className="rounded-[var(--ui-radius-control)] bg-ui-primary px-6 py-2.5 text-sm font-bold text-ui-primary-text transition-all hover:brightness-105"
+        >
+          Retry
+        </button>
+        <button
+          onClick={() => {
+            void onSignOut().catch(() => undefined);
+          }}
+          className="rounded-[var(--ui-radius-control)] border border-ui-border bg-ui-surface px-6 py-2.5 text-sm font-semibold text-ui-text transition-all hover:bg-ui-subtle"
+        >
+          Sign out
+        </button>
+      </div>
     </div>
   </div>
 );
@@ -129,6 +145,7 @@ const AppContent = () => {
     brandingError,
     refreshProfile,
     refreshBranding,
+    signOut,
   } = useAuth();
   const [showSlowMessage, setShowSlowMessage] = useState(false);
   const userId = session?.user.id;
@@ -159,6 +176,15 @@ const AppContent = () => {
   }, [loading]);
 
   if (loading) {
+    if (isDashboardEntry) {
+      return (
+        <WorkspaceSkeleton
+          slow={showSlowMessage || initializationError === "connection_slow"}
+          onRetry={() => window.location.reload()}
+        />
+      );
+    }
+
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-ui-canvas p-6 text-center text-ui-text">
         <div className="mb-8 h-16 w-16 animate-spin rounded-full border-4 border-ui-primary/15 border-t-ui-primary" aria-label="Loading" />
@@ -195,7 +221,7 @@ const AppContent = () => {
   }
 
   if (session && (profileLoading || (needsBranding && brandingLoading))) {
-    return <LoadingFallback />;
+    return isDashboardEntry ? <WorkspaceSkeleton /> : <LoadingFallback />;
   }
 
   if (session && (profileError || (needsBranding && brandingError))) {
@@ -208,8 +234,12 @@ const AppContent = () => {
     return (
       <WorkspaceLoadError
         message={message}
+        onSignOut={signOut}
         onRetry={async () => {
-          await Promise.all([refreshProfile(), refreshBranding()]);
+          const checks: Promise<void>[] = [];
+          if (profileError) checks.push(refreshProfile());
+          if (needsBranding && brandingError) checks.push(refreshBranding());
+          await Promise.all(checks);
         }}
       />
     );
@@ -333,8 +363,9 @@ const AppContent = () => {
             path="/"
             element={requireSession(
               <WorkspaceShell title="Dashboard">
-                <Suspense fallback={<DashboardLoading />}>
-                  <Home loadingFallback={<DashboardLoading />} />
+                <StartupMilestone name="dashboard.shell" />
+                <Suspense fallback={<DashboardContentSkeleton />}>
+                  <Home />
                 </Suspense>
               </WorkspaceShell>,
             )}

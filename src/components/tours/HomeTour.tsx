@@ -49,10 +49,10 @@ export const HomeTour: React.FC<HomeTourProps> = ({ deckCount }) => {
         target: "#tour-upload-deck-btn",
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Upload Your First Deck
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               Welcome! Start by uploading your pitch deck (PDF or PPTX). We'll
               instantly turn it into a trackable, professional link.
             </p>

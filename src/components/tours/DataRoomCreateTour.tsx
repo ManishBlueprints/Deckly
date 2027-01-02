@@ -36,10 +36,10 @@ export const DataRoomCreateTour: React.FC<DataRoomCreateTourProps> = ({
         target: '[data-tour="room-branding"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Identify Your Room 🏷️
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               Give your data room a professional name and a clean internal URL.
               You can also upload a logo to make it feel on-brand.
             </p>
@@ -53,10 +53,10 @@ export const DataRoomCreateTour: React.FC<DataRoomCreateTourProps> = ({
         target: '[data-tour="room-assets"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Bundle Assets 📎
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               Click <strong>Add Assets</strong> to pick documents from your
               library. You can reorder them to tell your story in the right
               sequence.
@@ -71,10 +71,10 @@ export const DataRoomCreateTour: React.FC<DataRoomCreateTourProps> = ({
         target: '[data-tour="room-security"]',
         content: (
           <div className="text-left space-y-4">
-            <h3 className="text-xl font-bold text-white mb-2">
+            <h3 className="text-xl font-bold text-ui-text mb-2">
               Elite Security 🛡️
             </h3>
-            <p className="text-slate-300 text-sm">
+            <p className="text-ui-muted text-sm">
               This is where the magic happens.
               <strong> Require Email</strong> to build a lead list, or{" "}
               <strong>Set a Passcode</strong> for high-stakes investor updates.

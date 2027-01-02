@@ -41,8 +41,8 @@ export const WorkspaceOnboardingTour: React.FC = () => {
         target: "#tour-workspace-name",
         content: (
           <div className="text-left space-y-3">
-            <h3 className="text-xl font-bold text-white">Name your workspace</h3>
-            <p className="text-slate-300 text-sm">
+            <h3 className="text-xl font-bold text-ui-text">Name your workspace</h3>
+            <p className="text-ui-muted text-sm">
               Use the company or team name you want people to recognize when
               they see shared links.
             </p>
@@ -55,8 +55,8 @@ export const WorkspaceOnboardingTour: React.FC = () => {
         target: "#tour-workspace-slug",
         content: (
           <div className="text-left space-y-3">
-            <h3 className="text-xl font-bold text-white">Set your URL slug</h3>
-            <p className="text-slate-300 text-sm">
+            <h3 className="text-xl font-bold text-ui-text">Set your URL slug</h3>
+            <p className="text-ui-muted text-sm">
               This becomes your public workspace link. Keep it short and easy to
               share.
             </p>

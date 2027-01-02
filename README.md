@@ -87,7 +87,7 @@ cp .env.example .env.local
 At minimum, add your Supabase project details to `.env.local`:
 
 ```bash
-VITE_SUPABASE_URL=http://127.0.0.1:54321
+VITE_SUPABASE_URL=http://127.0.0.1:55421
 VITE_SUPABASE_PUBLISHABLE_KEY=your_local_publishable_key
 ```
 

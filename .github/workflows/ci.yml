@@ -37,7 +37,7 @@ jobs:
     env:
       # CI must never initialize browser clients against a real Supabase project.
       # Playwright additionally blocks external HTTP(S) requests.
-      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_URL: http://127.0.0.1:55421
       VITE_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-publishable-key
 
     steps:

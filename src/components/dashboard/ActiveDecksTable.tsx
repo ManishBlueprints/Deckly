@@ -5,6 +5,8 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useDecks } from "../../hooks/useDecks";
 import { cn } from "../../lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useStartupMilestone } from "../../services/startupTiming";
+import { DashboardSectionError } from "./DashboardSectionError";
 
 const PAGE_SIZE = 8;
 
@@ -42,12 +44,16 @@ interface ActiveDecksTableViewProps {
   decks: ActiveDeckViewModel[];
   loading?: boolean;
   refreshing?: boolean;
+  errorMessage?: string | null;
+  onRetry?: () => void;
 }
 
 export function ActiveDecksTableView({
   decks,
   loading = false,
   refreshing = false,
+  errorMessage = null,
+  onRetry,
 }: ActiveDecksTableViewProps) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const [page, setPage] = useState(1);
@@ -77,9 +83,17 @@ export function ActiveDecksTableView({
         </Link>
       </header>
 
-      {loading ? (
+      {errorMessage ? (
+        <div className="p-5">
+          <DashboardSectionError
+            title="Couldn't load active decks"
+            message={errorMessage}
+            onRetry={onRetry ?? (() => undefined)}
+          />
+        </div>
+      ) : loading ? (
         <div className="space-y-2 p-5" role="status" aria-label="Loading active decks">
-          {Array.from({ length: 3 }).map((_, index) => <div key={index} className="h-14 animate-pulse rounded-[10px] bg-ui-subtle" />)}
+          {Array.from({ length: 3 }).map((_, index) => <div key={index} className="h-14 rounded-[10px] bg-ui-subtle" />)}
         </div>
       ) : decks.length === 0 ? (
         <div className="px-6 py-12 text-center">
@@ -180,9 +194,16 @@ export function ActiveDecksTableView({
 export function ActiveDecksTable() {
   const { session } = useAuth();
   const userId = session?.user?.id;
-  const { data: decks = [], isLoading: decksLoading } = useDecks(userId);
+  const {
+    data,
+    isLoading: decksLoading,
+    isFetching: decksFetching,
+    isError,
+    error,
+    refetch,
+  } = useDecks(userId);
   const activeDecks = useMemo<ActiveDeckViewModel[]>(
-    () => decks
+    () => (data ?? [])
       .filter((deck) => deck.status !== "DELETED")
       .sort((a, b) => new Date(b.updated_at || b.created_at).getTime() - new Date(a.updated_at || a.created_at).getTime())
       .map((deck) => {
@@ -198,8 +219,25 @@ export function ActiveDecksTable() {
           saves: deck.save_count ?? 0,
         };
       }),
-    [decks],
+    [data],
   );
 
-  return <ActiveDecksTableView decks={activeDecks} loading={decksLoading} />;
+  useStartupMilestone("dashboard.deck_list", data !== undefined && activeDecks.length > 0);
+
+  const decksError = isError && data === undefined
+    ? ((error as Error | null)?.message || "Something went wrong.")
+    : null;
+  const loading = decksLoading && data === undefined;
+
+  return (
+    <ActiveDecksTableView
+      decks={activeDecks}
+      loading={loading}
+      refreshing={decksFetching && data !== undefined}
+      errorMessage={decksError}
+      onRetry={() => {
+        void refetch();
+      }}
+    />
+  );
 }
